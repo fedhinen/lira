@@ -1,0 +1,76 @@
+//! Procesa una carpeta de reunión y escribe `transcript.json` y `transcript.txt`.
+use anyhow::{Context, bail};
+use lira_pipeline::{Engine, PipelineConfig, Transcript, run};
+use std::fmt::Write as _;
+use std::path::PathBuf;
+use std::sync::mpsc;
+use std::time::Instant;
+
+const USAGE: &str = "uso: lira-process <dir> [--engine parakeet|whisper]";
+
+fn main() -> anyhow::Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (dir, engine) = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [d] => (d, Engine::Parakeet),
+        [d, "--engine", "parakeet"] => (d, Engine::Parakeet),
+        [d, "--engine", "whisper"] => (d, Engine::Whisper),
+        _ => bail!(USAGE),
+    };
+    let dir = PathBuf::from(dir);
+    let config = PipelineConfig {
+        engine,
+        language: None,
+    };
+
+    let (tx, rx) = mpsc::channel::<lira_pipeline::ProgressEvent>();
+    let printer = std::thread::spawn(move || {
+        // Una línea por cada 10 % de cada etapa y pista.
+        let mut last = None;
+        for e in rx {
+            let key = (e.stage, e.track, (e.fraction * 10.0) as u32);
+            if last != Some(key) {
+                last = Some(key);
+                let track = e.track.map_or(String::new(), |t| format!(" {t:?}"));
+                eprintln!("{:?}{track}: {:.0} %", e.stage, e.fraction * 100.0);
+            }
+        }
+    });
+
+    let t0 = Instant::now();
+    let result = run(&dir, &config, &tx);
+    drop(tx);
+    printer.join().ok();
+    let transcript = result.with_context(|| format!("procesando {}", dir.display()))?;
+
+    std::fs::write(
+        dir.join("transcript.json"),
+        serde_json::to_string_pretty(&transcript)?,
+    )?;
+    std::fs::write(dir.join("transcript.txt"), to_text(&transcript))?;
+    eprintln!(
+        "{} segmentos en {:.1} s ({engine:?}) → {}",
+        transcript.segments.len(),
+        t0.elapsed().as_secs_f64(),
+        dir.join("transcript.txt").display()
+    );
+    Ok(())
+}
+
+/// `[hh:mm:ss.s] [S12] Yo: texto`, una línea por segmento.
+fn to_text(t: &Transcript) -> String {
+    let mut out = String::new();
+    for s in &t.segments {
+        let secs = s.start;
+        let _ = writeln!(
+            out,
+            "[{:02}:{:02}:{:04.1}] [S{}] {}: {}",
+            (secs / 3600.0) as u32,
+            (secs / 60.0) as u32 % 60,
+            secs % 60.0,
+            s.id,
+            s.speaker,
+            s.text
+        );
+    }
+    out
+}

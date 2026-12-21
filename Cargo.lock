@@ -3170,10 +3170,13 @@ dependencies = [
 name = "lira-pipeline"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "hound",
  "lira-core",
  "parakeet-rs",
  "rubato",
+ "serde",
+ "serde_json",
  "sha2 0.10.9",
  "thiserror 2.0.21",
  "ureq",
