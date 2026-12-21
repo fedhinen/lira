@@ -5,7 +5,10 @@ edition.workspace = true
 
 [dependencies]
 hound.workspace = true
+lira-core.workspace = true
 # Fija ort =2.0.0-rc.15 y lo reexporta como `parakeet_rs::ort`: el VAD usa ese mismo ort.
 parakeet-rs = "0.5"
 rubato = "5.1"
+sha2 = "0.10"
 thiserror.workspace = true
+ureq = { version = "3.6", default-features = false, features = ["native-tls"] }
