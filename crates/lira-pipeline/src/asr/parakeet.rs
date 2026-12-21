@@ -65,7 +65,11 @@ mod tests {
         let out = asr.transcribe(&samples).unwrap();
         drop(asr);
         eprintln!("{out:#?}");
-        assert!(out.text.to_lowercase().contains("presupuesto"), "{}", out.text);
+        assert!(
+            out.text.to_lowercase().contains("presupuesto"),
+            "{}",
+            out.text
+        );
         assert!(out.sentences.len() >= 2);
         let dur = samples.len() as f64 / SAMPLE_RATE as f64;
         assert!(out.sentences.iter().all(|s| s.0 <= s.1 && s.1 <= dur + 0.1));

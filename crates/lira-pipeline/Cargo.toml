@@ -12,3 +12,7 @@ rubato = "5.1"
 sha2 = "0.10"
 thiserror.workspace = true
 ureq = { version = "3.6", default-features = false, features = ["native-tls"] }
+whisper-rs = { version = "0.16", optional = true }
+
+[features]
+whisper = ["dep:whisper-rs"]

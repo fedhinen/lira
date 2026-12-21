@@ -21,6 +21,8 @@ pub enum Error {
     Ort(#[from] parakeet_rs::ort::Error),
     #[error("asr: {0}")]
     Parakeet(#[from] parakeet_rs::Error),
+    #[error("{0}")]
+    Asr(String),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
