@@ -1,4 +1,5 @@
 //! Pipeline local: remuestreo, VAD, ASR y unión por timestamps (plan 02).
+pub mod asr;
 pub mod models;
 pub mod resample;
 pub mod vad;
@@ -18,6 +19,8 @@ pub enum Error {
     Download(String),
     #[error("onnx: {0}")]
     Ort(#[from] parakeet_rs::ort::Error),
+    #[error("asr: {0}")]
+    Parakeet(#[from] parakeet_rs::Error),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
