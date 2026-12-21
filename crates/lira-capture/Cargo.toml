@@ -4,3 +4,10 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+lira-core.workspace = true
+screencapturekit.workspace = true
+hound.workspace = true
+crossbeam-channel.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
