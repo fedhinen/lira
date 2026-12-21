@@ -1,6 +1,7 @@
 //! Pipeline local: remuestreo, VAD, ASR y unión por timestamps (plan 02).
 pub mod models;
 pub mod resample;
+pub mod vad;
 
 /// Frecuencia de trabajo de VAD y ASR.
 pub const SAMPLE_RATE: u32 = 16_000;
@@ -15,6 +16,8 @@ pub enum Error {
     Audio(String),
     #[error("descarga: {0}")]
     Download(String),
+    #[error("onnx: {0}")]
+    Ort(#[from] parakeet_rs::ort::Error),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
