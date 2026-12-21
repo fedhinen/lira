@@ -1,8 +1,10 @@
+pub mod permissions;
 mod stream;
 pub mod writer;
 
 use crossbeam_channel::{Sender, bounded};
 use lira_core::{MeetingClock, Pause, paths};
+pub use permissions::{AuthStatus, Permission, PermissionStatus};
 use screencapturekit::prelude::{SCError, SCStream};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -22,6 +24,8 @@ pub enum CaptureError {
     NoDisplay,
     #[error("el hilo escritor terminó de forma inesperada")]
     WriterPanicked,
+    #[error("permiso denegado: {0:?}")]
+    PermissionDenied(Permission),
 }
 
 /// Metadatos de la sesión; se guardan en `capture.json`.
@@ -48,8 +52,14 @@ pub struct Recorder {
 }
 
 impl Recorder {
+    pub fn check_permissions() -> PermissionStatus {
+        permissions::check()
+    }
+
     /// Abre el stream y empieza a escribir `mic.wav` y `system.wav` en `dir`.
+    /// Falla con `PermissionDenied` sin abrir el stream si falta un permiso.
     pub fn start(dir: &Path) -> Result<Self, CaptureError> {
+        permissions::ensure()?;
         std::fs::create_dir_all(dir)?;
         let (tx, rx) = bounded(64);
         let dropped = Arc::new(AtomicU64::new(0));
