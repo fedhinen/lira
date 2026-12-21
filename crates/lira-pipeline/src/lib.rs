@@ -1,5 +1,6 @@
 //! Pipeline local: remuestreo, VAD, ASR y unión por timestamps (plan 02).
 pub mod asr;
+pub mod merge;
 pub mod models;
 pub mod resample;
 pub mod vad;

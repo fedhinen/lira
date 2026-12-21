@@ -23,3 +23,23 @@ impl fmt::Display for MeetingId {
         self.0.fmt(f)
     }
 }
+
+/// Pista de origen de un segmento.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Source {
+    Mic,
+    System,
+}
+
+/// Frase de la transcripción. `id` es el que cita el LLM (`[S12]`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Segment {
+    pub id: u32,
+    pub source: Source,
+    pub speaker: String,
+    /// Segundos en el eje de la reunión (sin pausas).
+    pub start: f64,
+    pub end: f64,
+    pub text: String,
+}
