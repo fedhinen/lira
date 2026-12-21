@@ -1,0 +1,8 @@
+[package]
+name = "lira-pipeline"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+# Fija ort =2.0.0-rc.15 y lo reexporta como `parakeet_rs::ort`: el VAD usa ese mismo ort.
+parakeet-rs = "0.5"

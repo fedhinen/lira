@@ -104,3 +104,11 @@ Un crate `lira-pipeline` y un CLI `lira-process <dir>` que producen `transcript.
 - Reunión de 45 min procesada con RSS pico por debajo de 2,5 GB y tiempo total por debajo de 10 min en la M1.
 - Timestamps con ±0,5 s de precisión.
 - Tabla completada y motor principal decidido; el resultado se refleja en §10 de PRODUCTO.md.
+
+## Estado
+
+### Paso 1: `ort`
+
+- `cargo tree -i ort -e normal` da una sola versión, `2.0.0-rc.15`, pero **`silero` 0.7 no compila con ella**: en rc.15 `Session::builder` recibe un `&Environment` y `silero` lo llama sin argumentos (`session.rs:108` y `:128`).
+- El plan B `voice_activity_detector` 0.2.1 fija `ort =2.0.0-rc.10`, así que dejaría dos versiones en el árbol. Descartado.
+- Decisión: Silero propio en `vad.rs` sobre el `ort` que reexporta `parakeet-rs` (`parakeet_rs::ort`). El modelo es `silero_vad.onnx` v6.2 de snakers4/silero-vad (MIT), el mismo que empaqueta `silero` 0.7, y se descarga y se verifica por SHA-256 como los demás. No hay dependencia directa de `ort`, así que no puede aparecer una segunda versión.
