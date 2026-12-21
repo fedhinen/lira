@@ -48,11 +48,34 @@ impl MeetingState {
             (S::Recording | S::Paused, E::Stop) => S::Processing,
             (S::Processing, E::ProcessingDone) => S::Summarizing,
             (S::Summarizing, E::SummaryDone) => S::Ready,
-            (S::Processing, E::Fail(m)) => S::Error { stage: Stage::Processing, message: m.clone() },
-            (S::Summarizing, E::Fail(m)) => S::Error { stage: Stage::Summarizing, message: m.clone() },
-            (S::Error { stage: Stage::Processing, .. }, E::Retry) => S::Processing,
-            (S::Error { stage: Stage::Summarizing, .. }, E::Retry) => S::Summarizing,
-            _ => return Err(TransitionError { state: self.clone(), event }),
+            (S::Processing, E::Fail(m)) => S::Error {
+                stage: Stage::Processing,
+                message: m.clone(),
+            },
+            (S::Summarizing, E::Fail(m)) => S::Error {
+                stage: Stage::Summarizing,
+                message: m.clone(),
+            },
+            (
+                S::Error {
+                    stage: Stage::Processing,
+                    ..
+                },
+                E::Retry,
+            ) => S::Processing,
+            (
+                S::Error {
+                    stage: Stage::Summarizing,
+                    ..
+                },
+                E::Retry,
+            ) => S::Summarizing,
+            _ => {
+                return Err(TransitionError {
+                    state: self.clone(),
+                    event,
+                });
+            }
         })
     }
 }
@@ -64,7 +87,10 @@ mod tests {
     use MeetingState as S;
 
     fn err(stage: Stage) -> S {
-        S::Error { stage, message: "x".into() }
+        S::Error {
+            stage,
+            message: "x".into(),
+        }
     }
 
     fn all_states() -> Vec<S> {
@@ -124,7 +150,10 @@ mod tests {
                 if valid.iter().any(|(f, ev, _)| *f == s && *ev == e) {
                     continue;
                 }
-                assert!(s.transition(e.clone()).is_err(), "{s:?} + {e:?} debía fallar");
+                assert!(
+                    s.transition(e.clone()).is_err(),
+                    "{s:?} + {e:?} debía fallar"
+                );
             }
         }
     }

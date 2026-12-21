@@ -63,7 +63,10 @@ pub fn check() -> PermissionStatus {
     } else {
         AuthStatus::Denied
     };
-    PermissionStatus { screen, microphone: microphone_status() }
+    PermissionStatus {
+        screen,
+        microphone: microphone_status(),
+    }
 }
 
 /// Error si falta algún permiso. Sin permiso de pantalla pide acceso
@@ -75,7 +78,9 @@ pub fn ensure() -> Result<(), crate::CaptureError> {
         return Err(crate::CaptureError::PermissionDenied(Permission::Screen));
     }
     if s.microphone == AuthStatus::Denied {
-        return Err(crate::CaptureError::PermissionDenied(Permission::Microphone));
+        return Err(crate::CaptureError::PermissionDenied(
+            Permission::Microphone,
+        ));
     }
     Ok(())
 }

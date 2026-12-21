@@ -1,5 +1,5 @@
 //! Configuración de `SCStream` y manejadores de salida (callbacks de SCK).
-use crate::writer::{Block, Msg, Track, SAMPLE_RATE, to_mono};
+use crate::writer::{Block, Msg, SAMPLE_RATE, Track, to_mono};
 use crossbeam_channel::Sender;
 use screencapturekit::prelude::*;
 use std::sync::Arc;
@@ -7,7 +7,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub fn open(tx: &Sender<Msg>, dropped: &Arc<AtomicU64>) -> Result<SCStream, crate::CaptureError> {
     let content = SCShareableContent::get()?;
-    let display = content.displays().into_iter().next().ok_or(crate::CaptureError::NoDisplay)?;
+    let display = content
+        .displays()
+        .into_iter()
+        .next()
+        .ok_or(crate::CaptureError::NoDisplay)?;
     let filter = SCContentFilter::create()
         .with_display(&display)
         .with_excluding_windows(&[])
@@ -25,7 +29,10 @@ pub fn open(tx: &Sender<Msg>, dropped: &Arc<AtomicU64>) -> Result<SCStream, crat
 
     let mut stream = SCStream::new(&filter, &config)?;
     // Sin manejador de Screen, SCK registra "stream output NOT found" por cada frame.
-    stream.add_output_handler(|_: CMSampleBuffer, _: SCStreamOutputType| {}, SCStreamOutputType::Screen)?;
+    stream.add_output_handler(
+        |_: CMSampleBuffer, _: SCStreamOutputType| {},
+        SCStreamOutputType::Screen,
+    )?;
     for (kind, track) in [
         (SCStreamOutputType::Audio, Track::System),
         (SCStreamOutputType::Microphone, Track::Mic),
@@ -35,7 +42,8 @@ pub fn open(tx: &Sender<Msg>, dropped: &Arc<AtomicU64>) -> Result<SCStream, crat
         stream.add_output_handler(
             move |sample: CMSampleBuffer, _: SCStreamOutputType| {
                 // Bloque ilegible o no f32: se cuenta como perdido.
-                let sent = block_from(&sample, track).is_some_and(|b| tx.try_send(Msg::Block(b)).is_ok());
+                let sent =
+                    block_from(&sample, track).is_some_and(|b| tx.try_send(Msg::Block(b)).is_ok());
                 if !sent {
                     dropped.fetch_add(1, Ordering::Relaxed);
                 }
@@ -56,10 +64,20 @@ fn block_from(sample: &CMSampleBuffer, track: Track) -> Option<Block> {
     let owned: Vec<(usize, Vec<f32>)> = (&list)
         .into_iter()
         .map(|b| {
-            let s = b.data().chunks_exact(4).map(|c| f32::from_ne_bytes([c[0], c[1], c[2], c[3]])).collect();
+            let s = b
+                .data()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| f32::from_ne_bytes(*c))
+                .collect();
             (b.number_channels as usize, s)
         })
         .collect();
     let refs: Vec<(usize, &[f32])> = owned.iter().map(|(n, s)| (*n, s.as_slice())).collect();
-    Some(Block { track, pts, samples: to_mono(&refs, track) })
+    Some(Block {
+        track,
+        pts,
+        samples: to_mono(&refs, track),
+    })
 }

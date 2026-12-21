@@ -32,7 +32,10 @@ fn main() -> anyhow::Result<()> {
         }
         r => r.context("no se pudo iniciar la grabación")?,
     };
-    println!("Grabando en {}\nEnter: pausar/reanudar · q + Enter: detener", dir.display());
+    println!(
+        "Grabando en {}\nEnter: pausar/reanudar · q + Enter: detener",
+        dir.display()
+    );
 
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
@@ -54,8 +57,18 @@ fn main() -> anyhow::Result<()> {
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
         let t = rec.elapsed().as_secs();
-        let state = if rec.is_paused() { "en pausa" } else { "grabando" };
-        println!("{:02}:{:02}:{:02} {state} (bloques perdidos: {})", t / 3600, t / 60 % 60, t % 60, rec.dropped_blocks());
+        let state = if rec.is_paused() {
+            "en pausa"
+        } else {
+            "grabando"
+        };
+        println!(
+            "{:02}:{:02}:{:02} {state} (bloques perdidos: {})",
+            t / 3600,
+            t / 60 % 60,
+            t % 60,
+            rec.dropped_blocks()
+        );
     }
 
     let s = rec.stop()?;

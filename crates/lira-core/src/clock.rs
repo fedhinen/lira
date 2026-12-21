@@ -20,7 +20,12 @@ pub struct MeetingClock {
 
 impl MeetingClock {
     pub fn start_at(now: Instant) -> Self {
-        Self { started_at: now, paused_total: Duration::ZERO, paused_since: None, pauses: Vec::new() }
+        Self {
+            started_at: now,
+            paused_total: Duration::ZERO,
+            paused_since: None,
+            pauses: Vec::new(),
+        }
     }
 
     pub fn start() -> Self {
@@ -51,7 +56,9 @@ impl MeetingClock {
 
     /// Devuelve `false` si no estaba en pausa.
     pub fn resume_at(&mut self, now: Instant) -> bool {
-        let Some(since) = self.paused_since.take() else { return false };
+        let Some(since) = self.paused_since.take() else {
+            return false;
+        };
         let d = now - since;
         self.pauses.push(Pause {
             at_meeting_sec: self.now_meeting_at(since).as_secs_f64(),
@@ -92,7 +99,13 @@ mod tests {
         assert!(c.resume_at(t0 + 80 * S));
         assert!(!c.resume_at(t0 + 81 * S));
         assert_eq!(c.now_meeting_at(t0 + 120 * S), 100 * S);
-        assert_eq!(c.pauses(), &[Pause { at_meeting_sec: 60.0, duration_sec: 20.0 }]);
+        assert_eq!(
+            c.pauses(),
+            &[Pause {
+                at_meeting_sec: 60.0,
+                duration_sec: 20.0
+            }]
+        );
     }
 
     #[test]

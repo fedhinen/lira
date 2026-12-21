@@ -80,7 +80,11 @@ impl Aligner {
         let sr = f64::from(SAMPLE_RATE);
         let expected = ((pts - origin - self.paused_secs) * sr).round() as i64;
         let gap = expected - self.written[track as usize] as i64;
-        let pad = if gap as f64 > GAP_FILL_SEC * sr { gap as u64 } else { 0 };
+        let pad = if gap as f64 > GAP_FILL_SEC * sr {
+            gap as u64
+        } else {
+            0
+        };
         self.written[track as usize] += pad + n as u64;
         self.last_end_pts = self.last_end_pts.max(pts + n as f64 / sr);
         Some(pad)
@@ -148,7 +152,9 @@ pub fn run(rx: Receiver<Msg>, dir: &Path) -> Result<WriterStats, hound::Error> {
     let [mic, sys] = wavs;
     mic.finalize()?;
     sys.finalize()?;
-    Ok(WriterStats { samples: al.written[0] })
+    Ok(WriterStats {
+        samples: al.written[0],
+    })
 }
 
 impl From<hound::Error> for crate::CaptureError {
@@ -223,8 +229,18 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("lira-writer-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (tx, rx) = unbounded();
-        tx.send(Msg::Block(Block { track: Track::Mic, pts: 5.0, samples: vec![0.1; 4800] })).unwrap();
-        tx.send(Msg::Block(Block { track: Track::System, pts: 5.5, samples: vec![0.2; 4800] })).unwrap();
+        tx.send(Msg::Block(Block {
+            track: Track::Mic,
+            pts: 5.0,
+            samples: vec![0.1; 4800],
+        }))
+        .unwrap();
+        tx.send(Msg::Block(Block {
+            track: Track::System,
+            pts: 5.5,
+            samples: vec![0.2; 4800],
+        }))
+        .unwrap();
         tx.send(Msg::Stop).unwrap();
         run(rx, &dir).unwrap();
         for f in [lira_core::paths::MIC_WAV, lira_core::paths::SYSTEM_WAV] {

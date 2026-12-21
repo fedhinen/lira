@@ -113,10 +113,16 @@ impl Recorder {
         let stopped = self.stream.stop_capture();
         let _ = self.tx.send(Msg::Stop);
         // Los WAV se cierran aunque falle la parada del stream.
-        let stats = self.writer.join().map_err(|_| CaptureError::WriterPanicked)??;
+        let stats = self
+            .writer
+            .join()
+            .map_err(|_| CaptureError::WriterPanicked)??;
         stopped?;
         let summary = CaptureSummary {
-            started_at: self.started_at.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()),
+            started_at: self
+                .started_at
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs()),
             duration_meeting_sec: self.clock.now_meeting().as_secs_f64(),
             wav_duration_sec: stats.samples as f64 / f64::from(SAMPLE_RATE),
             pauses: self.clock.pauses().to_vec(),
