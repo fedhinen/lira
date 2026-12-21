@@ -2764,6 +2764,12 @@ version = "0.1.0"
 [[package]]
 name = "lira-core"
 version = "0.1.0"
+dependencies = [
+ "dirs",
+ "serde",
+ "thiserror 2.0.21",
+ "uuid",
+]
 
 [[package]]
 name = "litemap"
