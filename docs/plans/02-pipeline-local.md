@@ -1,5 +1,7 @@
 # Plan 02: Pipeline local (remuestreo, VAD, ASR y unión)
 
+> **Estado (2026-12-21):** implementado; faltan las mediciones con grabaciones reales (puntos 2–4 de Verificación). Ver [Estado](#estado) al final.
+
 Referencia: [PRODUCTO.md](../PRODUCTO.md) §2.2, §4.1 y §7. Depende del [plan 01](01-captura.md).
 
 ## Contexto
@@ -84,9 +86,24 @@ Un crate `lira-pipeline` y un CLI `lira-process <dir>` que producen `transcript.
 
 ## Verificación
 
-1. `cargo test -p lira-pipeline`: remuestreo, partición del VAD sobre un WAV sintético con voz y silencios (offsets exactos) y unión con casos de eco.
-2. Grabaciones reales con `lira-rec`: **15 min en español, 15 min en inglés y 45 min en español**.
-3. Para cada una, `/usr/bin/time -l lira-process <dir> --engine parakeet` y luego `--engine whisper`. Se anota esto:
+1. [x] `cargo test -p lira-pipeline`: remuestreo, partición del VAD sobre un WAV sintético con voz y silencios (offsets exactos) y unión con casos de eco.
+2. [ ] Grabaciones reales con `lira-rec`: **15 min en español, 15 min en inglés y 45 min en español**.
+3. [ ] Para cada una, `/usr/bin/time -l lira-process <dir> --engine parakeet` y luego `--engine whisper`. Se anota esto:
+
+   ```sh
+   cargo build --release -p lira-pipeline --features whisper
+   B=target/release/lira-process
+   # La primera ejecución de cada motor descarga su modelo: hazla una vez antes de medir.
+   for d in <dir-15-es> <dir-15-en>; do
+     for e in parakeet whisper; do
+       /usr/bin/time -l $B "$d" --engine $e
+       cp "$d/transcript.txt" "$d/transcript.$e.txt"   # cada ejecución sobrescribe transcript.*
+     done
+   done
+   /usr/bin/time -l $B <dir-45-es> --engine parakeet
+   ```
+
+   «Tiempo total» es `real`; «RSS pico» es `maximum resident set size` (en bytes).
 
 | Grabación | Motor | Tiempo total | RSS pico | Calidad (revisión manual de 3 tramos de 1 min) |
 |---|---|---|---|---|
@@ -96,7 +113,7 @@ Un crate `lira-pipeline` y un CLI `lira-process <dir>` que producen `transcript.
 | 15 min EN | Whisper | | | |
 | 45 min ES | Parakeet | | | |
 
-4. Comprobación de timestamps: elegir 5 frases de `transcript.txt`, saltar a su `start` en `system.wav` o `mic.wav` con QuickTime y confirmar que coinciden con ±0,5 s, incluidas frases posteriores a una pausa.
+4. [ ] Comprobación de timestamps: elegir 5 frases de `transcript.txt`, saltar a su `start` en `system.wav` o `mic.wav` con QuickTime y confirmar que coinciden con ±0,5 s, incluidas frases posteriores a una pausa.
 
 ## Criterio de terminado
 
@@ -112,3 +129,37 @@ Un crate `lira-pipeline` y un CLI `lira-process <dir>` que producen `transcript.
 - `cargo tree -i ort -e normal` da una sola versión, `2.0.0-rc.15`, pero **`silero` 0.7 no compila con ella**: en rc.15 `Session::builder` recibe un `&Environment` y `silero` lo llama sin argumentos (`session.rs:108` y `:128`).
 - El plan B `voice_activity_detector` 0.2.1 fija `ort =2.0.0-rc.10`, así que dejaría dos versiones en el árbol. Descartado.
 - Decisión: Silero propio en `vad.rs` sobre el `ort` que reexporta `parakeet-rs` (`parakeet_rs::ort`). El modelo es `silero_vad.onnx` v6.2 de snakers4/silero-vad (MIT), el mismo que empaqueta `silero` 0.7, y se descarga y se verifica por SHA-256 como los demás. No hay dependencia directa de `ort`, así que no puede aparecer una segunda versión.
+
+### Hecho (un commit por paso, prefijo `02:`)
+
+- [x] 1. Una sola versión de `ort` (rc.15), sin `silero` (ver arriba).
+- [x] 2. `resample.rs`: `hound` por bloques de 1024 y `rubato::Fft` (`FixedSync::Input`). Se descarta el retardo del resampler al principio y se empuja silencio al final, así que la muestra `i` es `t = i / 16000`. Test: 10 s de tono a 48 kHz dan 160 000 muestras en fase.
+- [x] 3. `vad.rs`: Silero v6.2 por frames de 512 muestras (con 64 de contexto y estado `[2,1,128]`, igual que `silero` 0.7). `split` es una función pura sobre las probabilidades: histéresis (umbral 0,5, salida por debajo de 0,35), 300 ms de silencio, 250 ms de voz y 100 ms de padding (si el hueco entre vecinos es menor que 2·padding, se reparte a la mitad). Por encima de 25 s se corta en el frame de menor probabilidad entre 15 y 25 s, sin padding en ese corte para que no se dupliquen palabras. Tests con probabilidades sintéticas y offsets exactos, más uno `#[ignore]` con el modelo real sobre voz de `say`.
+- [x] 4. `models.rs`: descarga con `ureq` (native-tls) a `*.part`, SHA-256 al vuelo y `rename` si coincide. Un archivo con su nombre final ya está verificado. URLs fijadas a tag o commit.
+- [x] 5. `asr/parakeet.rs`: `ParakeetTDT::from_pretrained(dir, Some(ExecutionConfig::new().with_environment(env)))`. En 0.5 no existe `ExecutionConfig::cpu()`: CPU es el proveedor por defecto y hay que pasar un `Environment` de ort. `transcribe_samples(Vec<f32>, 16000, 1, Some(TimestampMode::Sentences))`.
+- [x] 6. `asr/whisper.rs` (feature `whisper`): `WhisperContext` y un `WhisperState` reutilizado, Greedy, `token_timestamps`, `no_context` (cada segmento es independiente), y `language` de `PipelineConfig` (`None` = autodetección).
+- [x] 7. `merge.rs` y `lira_core::{Segment, Source}` con `id`. Eco: solape > 80 % de la duración del segmento de mic y similitud de Levenshtein > 0,85 sobre texto normalizado (minúsculas, solo letras y dígitos). Ids desde 1.
+- [x] 8–9. `run`: descarga los dos modelos al principio; luego remuestreo mic → VAD mic → remuestreo system → VAD system → `drop(vad)` → ASR mic → ASR system → `drop(engine)` → unión. Progreso por `mpsc` con `ProgressEvent { stage: Download | Resample | Vad | Asr, track: Option<Source>, fraction }`.
+- [x] 10. `lira-process <dir> [--engine parakeet|whisper]`: `transcript.json` (`{ segments: [...] }`) y `transcript.txt` (`[hh:mm:ss.s] [S12] Yo: texto`).
+
+### Diferencias con lo planeado
+
+- **Modelo Parakeet**: `altunenes/parakeet-rs/parakeet-tdt-0.6b-v3` solo trae fp32 (un encoder de 2,48 GB, incompatible con el pico de 2,5 GB). Se usa el export int8 de `istupakov/parakeet-tdt-0.6b-v3-onnx` (encoder de 636 MB y decoder_joint de 24 MB; `vocab.txt` idéntico byte a byte; licencia CC-BY-4.0). No hizo falta cuantizar. `parakeet-rs` prefiere `encoder-model.onnx` si existe, así que la carpeta solo contiene los int8.
+- **Una pista en memoria a la vez**: el orden del paso 8 necesita la pista mic a 16 kHz después de remuestrear system. Tras su VAD, cada pista se guarda en `<pista>.wav.16k.f32` dentro de la carpeta de la reunión. El ASR lee solo el rango de cada segmento (`read_exact_at`) y el archivo se borra al terminar, también si hay error. Es la alternativa a `mmap` que preveía el plan, adelantada.
+- **Whisper con Metal**: la feature `whisper` activa `whisper-rs/metal`. En una prueba de 18 s con 3 segmentos: 41 s y 942 MB en CPU frente a 21 s y 741 MB con Metal. Sigue siendo lento por segmento porque Whisper rellena cada entrada hasta 30 s. Lo deciden las mediciones.
+- **Progreso**: se añade la etapa `Download` (sin pista) para la descarga del primer uso.
+
+### Prueba de extremo a extremo (sintética)
+
+Reunión de 17,7 s generada con `say` a 48 kHz: el mic habla en 2,0 s y en 13,65 s, y system en 7,25 s. El mic recoge el system con un 30 % de volumen (eco).
+
+| Motor | Segmentos | Inicios | Eco | Tiempo | RSS pico |
+|---|---|---|---|---|---|
+| Parakeet | 4 (system en 2 frases) | 1,9 / 7,2 / 8,2 / 13,6 s | descartado | 2,3 s | 1,06 GB |
+| Whisper (Metal) | 3 | 1,9 / 7,2 / 13,6 s | descartado | 21 s | 0,74–0,77 GB |
+
+El adelanto de 0,1 s es el padding del VAD. Texto exacto en los dos motores.
+
+### Pendiente
+
+- Verificación 2–4 (grabaciones reales, tabla y comprobación de timestamps) y, con ella, el criterio de terminado y §10 de PRODUCTO.md.
