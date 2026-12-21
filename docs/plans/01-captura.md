@@ -1,5 +1,7 @@
 # Plan 01: Captura de dos pistas a disco
 
+> **Estado (2026-12-21):** implementado; falta la verificación manual con permisos de TCC (puntos 2–5 de Verificación). Ver [Estado](#estado) al final.
+
 Referencia: [PRODUCTO.md](../PRODUCTO.md) §2.1, §2.2 (regla 5), §7 y §8.
 
 ## Contexto
@@ -96,17 +98,48 @@ app/                      binario gpui (plan 05)
 
 ## Verificación
 
-1. `cargo test -p lira-core`: transiciones de estado y reloj, incluido el descuento de pausas.
-2. `scripts/bundle.sh lira-rec`, abrir `lira-rec.app` desde Terminal y conceder los dos permisos.
-3. Grabación de 2 min reproduciendo un video con voz y hablando al micrófono, con una pausa de 20 s en el minuto 1.
+1. [x] `cargo test -p lira-core`: transiciones de estado y reloj, incluido el descuento de pausas.
+2. [ ] `scripts/bundle.sh lira-rec` [x], abrir `lira-rec.app` desde Terminal y conceder los dos permisos.
+3. [ ] Grabación de 2 min reproduciendo un video con voz y hablando al micrófono, con una pausa de 20 s en el minuto 1.
    - `afinfo mic.wav system.wav`: las dos duran unos 100 s (±0,1 s), es decir, 120 − 20.
    - En la escucha, el tramo de la pausa no aparece en ninguna pista.
    - `capture.json` trae una pausa registrada y `dropped_blocks = 0`.
 4. `/usr/bin/time -l lira-rec.app/Contents/MacOS/lira-rec` durante 15 min: `maximum resident set size` por debajo de 200 MB y estable (sin crecer con la duración).
-5. Una prueba con una videollamada real abierta para confirmar que el micrófono se comparte.
+5. [ ] Una prueba con una videollamada real abierta para confirmar que el micrófono se comparte.
 
 ## Criterio de terminado
 
-- El workspace compila con `cargo build --workspace` y `cargo clippy --workspace -- -D warnings` limpio.
-- `lira-rec` produce dos WAV alineados, la pausa se descuenta y la RSS queda por debajo de 200 MB en 15 min.
-- La denegación de permisos devuelve un error tipado, no un pánico.
+- [x] El workspace compila con `cargo build --workspace` y `cargo clippy --workspace -- -D warnings` limpio.
+- [ ] `lira-rec` produce dos WAV alineados, la pausa se descuenta y la RSS queda por debajo de 200 MB en 15 min.
+- [x] La denegación de permisos devuelve un error tipado, no un pánico.
+
+## Estado
+
+**Completado** (un commit por paso, prefijo `01:`):
+- [x] 1. Workspace (`app/` + `crates/lira-core` + `crates/lira-capture`).
+- [x] 2. `lira-core`: `MeetingState`, `Stage`, `Event`, `MeetingId` (uuid v7), `paths`. Tests de todas las transiciones válidas y de que cualquier otro par estado/evento falla.
+- [x] 3. `MeetingClock` con tests de pausas.
+- [x] 4–8. `lira-capture`: escritor con alineación por PTS (tests sobre la lógica pura `Aligner` y `to_mono`, y uno que escribe WAV reales), stream SCK, pausa, parada con `capture.json`.
+- [x] 9. Permisos con error tipado `CaptureError::PermissionDenied(Permission)`.
+- [x] 10. `bundle/Info.plist` + `scripts/bundle.sh` (`Lira.app` y `lira-rec.app` firmados ad-hoc, `codesign --verify --strict` pasa).
+- [x] 11. CLI `lira-rec`.
+- [x] `cargo test --workspace` y `cargo clippy --workspace --all-targets -- -D warnings` limpios. Queda un aviso de manifiesto (`gpui_platform` sin usar en `app/`), heredado; desaparece en el plan 05.
+
+**Pendiente** (requiere permisos de TCC y una persona delante): verificación 2–5 y el criterio de RSS < 200 MB en 15 min.
+
+### Diferencias con lo planeado
+
+API de `screencapturekit` 12.0.2 (comprobada contra el código del crate y sus ejemplos 03 y 09):
+- `CMSampleBuffer` viene de `apple-cf` 0.12 y se reexporta en `screencapturekit::prelude`. `audio_buffer_list()` devuelve `Result<AudioBufferList, i32>`; cada `AudioBuffer` trae `number_channels` y `data() -> &[u8]`. No se supone entrelazado ni planar: `writer::to_mono` acepta ambos según `number_channels`. **Sin verificar en vivo** qué formato entrega SCK.
+- `add_output_handler(handler, tipo) -> Result<usize>` acepta closures. `with_captures_microphone(true)` devuelve `SCResult<Self>` (requiere la feature `macos_15_0`). El intervalo de frame se fija con `with_minimum_frame_interval(&CMTime::new(1, 1))`.
+- Se registra un manejador vacío para `Screen`: el video se sigue descartando, pero así SCK no avisa de frames sin destino.
+
+Implementación:
+- La mezcla a mono se hace en el callback (no en el escritor) y cada bloque es un `Vec<f32>` nuevo, no reutilizado: unas 100 asignaciones pequeñas por segundo.
+- La pausa no es un `AtomicBool`: `pause()`/`resume()` envían `Msg::Pause`/`Msg::Resume` por el mismo canal (envío bloqueante; los bloques de audio usan `try_send`). El escritor mide la pausa por PTS (último PTS antes de pausar → primer PTS al reanudar) y la descuenta igual en ambas pistas.
+- El origen de tiempo es el PTS del primer bloque que llega, de cualquier pista. Si la otra pista trae un PTS algo anterior, queda adelantada esos ms (marcado `shortcut:` en `writer.rs`).
+- Al parar, la pista más corta se rellena con silencio hasta igualar a la otra.
+- Permisos: en vez de `objc2-av-foundation`, FFI directo a `objc_msgSend` (sin dependencias nuevas). Micrófono en `NotDetermined` no es error: el aviso del sistema aparece al abrir el stream. Sin permiso de pantalla se llama a `CGRequestScreenCaptureAccess` y se devuelve el error (macOS lo aplica al relanzar).
+- `capture.json`: `started_at` en segundos Unix, `pauses: [{at_meeting_sec, duration_sec}]`, y un campo extra `wav_duration_sec` para comparar con `duration_meeting_sec`.
+- Bundles en `target/bundle/`. Ids: `dev.lira.app` (Lira) y `dev.lira.rec` (lira-rec).
+- TCC: al ejecutar `lira-rec.app/Contents/MacOS/lira-rec` desde una terminal, macOS atribuye el permiso a la terminal (proceso responsable), no al bundle. Y cada firma ad-hoc nueva cambia el hash, así que tras recompilar puede volver a pedir permisos.
