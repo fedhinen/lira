@@ -1,0 +1,8 @@
+[package]
+name = "lira"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+gpui.workspace = true
+gpui_platform.workspace = true
