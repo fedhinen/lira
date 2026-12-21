@@ -8,7 +8,6 @@ edition = "2024"
 
 [workspace.dependencies]
 lira-core = { path = "crates/lira-core" }
-lira-capture = { path = "crates/lira-capture" }
 gpui = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11"] }
 screencapturekit = { version = "12.0", features = ["macos_15_0"] }
