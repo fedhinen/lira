@@ -8,3 +8,5 @@ lira-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+# v1: llavero del sistema (Keychain en macOS).
+keyring = "4.2"
