@@ -519,10 +519,15 @@ impl Render for MainWindow {
             Route::Settings(v) => v.clone().into_any_element(),
             _ => div()
                 .pt(px(28.))
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(20.))
+                .child(brand_mark(32.))
                 .child(empty_state(
                     "Ninguna reunión abierta",
                     "Elige una del historial o empieza una nueva grabación con ⌘N.",
-                ))
+                ).w_full())
                 .into_any_element(),
         };
         root.flex()

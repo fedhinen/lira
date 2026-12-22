@@ -1,0 +1,24 @@
+{
+  "brand": "Lira",
+  "tagline": "Escucha, escribe, resume",
+  "brief": "App de macOS para reuniones: graba y transcribe el audio en local, permite escribir notas y genera un resumen con citas. Debe sentirse tranquila, precisa y discreta.",
+  "adjectives": ["tranquila", "precisa", "discreta", "confiable"],
+  "criteria": "Distinta de micrófonos, globos de diálogo y destellos de IA; legible a 16 px; funciona a una tinta.",
+  "industry": "consumer-app",
+  "nav": ["Cómo funciona", "Privacidad", "Descargar"],
+  "brand_color": "#14161B",
+  "greyscale": false,
+  "designer": "Lira",
+  "round": 2,
+  "concepts": [{
+    "name": "Onda a nota",
+    "symbol": "lira-symbol.svg",
+    "lockup": "lira-horizontal.svg",
+    "symbol_on_tile": "lira-app-icon.svg",
+    "tile_color": "#14161B",
+    "idea": "Una onda de voz que se aplana en un renglón de texto y se resume en dos líneas.",
+    "rationale": ["Cuenta el flujo del producto: audio → transcripción → resumen", "Trazo redondo único compartido con el logotipo", "Corte simplificado para 16–32 px"]
+  }],
+  "recommendation": "Onda a nota: símbolo y logotipo monolínea en tinta #14161B; la onda en azul solo en el ícono de app.",
+  "next_steps": ["Búsqueda de marca registrada", "Ícono de barra de menú si se agrega", "Sitio web / favicon cuando exista"]
+}

@@ -115,6 +115,11 @@ pub fn empty_state(title: impl Into<SharedString>, body_text: impl Into<SharedSt
         .child(caption().max_w(px(380.)).text_center().child(body_text.into()))
 }
 
+/// Símbolo de Lira en tinta de marca (`brand/lira.svg`).
+pub fn brand_mark(size: f32) -> gpui::Svg {
+    gpui::svg().path("brand/lira.svg").size(px(size)).flex_none().text_color(c(BRAND_INK))
+}
+
 /// Banner de aviso: fondo ámbar suave, borde, radio 9, texto 500 y una acción.
 pub fn banner_warning(text: impl Into<SharedString>, action: impl IntoElement) -> gpui::Div {
     div()

@@ -97,6 +97,7 @@ impl Render for Onboarding {
                         .flex()
                         .flex_col()
                         .gap(px(4.))
+                        .child(brand_mark(40.).mb(px(12.)))
                         .child(headline().child("Antes de grabar"))
                         .child(caption().child(
                             "Lira graba tu micrófono y el audio del sistema, sin unirse a la reunión. \

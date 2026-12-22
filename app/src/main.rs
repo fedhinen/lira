@@ -3,7 +3,8 @@ mod orchestrator;
 mod theme;
 mod windows;
 
-use gpui::{App, KeyBinding, Menu, MenuItem, actions};
+use gpui::{App, AssetSource, KeyBinding, Menu, MenuItem, SharedString, actions};
+use std::borrow::Cow;
 use lira_core::paths;
 use orchestrator::Orchestrator;
 use windows::{Windows, actions, meeting_view, with_main, with_main_now};
@@ -26,10 +27,26 @@ actions!(
     ]
 );
 
+/// Iconos de Lucide más la marca de Lira (`brand/lira.svg`).
+struct Assets;
+
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+        match path {
+            "brand/lira.svg" => Ok(Some(Cow::Borrowed(include_bytes!("../assets/brand/lira.svg")))),
+            _ => gpui_kit_assets::AllAssets.load(path),
+        }
+    }
+
+    fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
+        gpui_kit_assets::AllAssets.list(path)
+    }
+}
+
 fn main() {
     let gallery = std::env::args().any(|a| a == "--gallery");
     // shortcut: embeds the whole Lucide catalog (~0.7 MB), move to icon_assets! if size matters.
-    let app = gpui_platform::application().with_assets(gpui_kit_assets::AllAssets);
+    let app = gpui_platform::application().with_assets(Assets);
     // Clic en el Dock sin ventanas: reabre la principal.
     app.on_reopen(move |cx| {
         if !gallery {

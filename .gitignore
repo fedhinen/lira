@@ -7,3 +7,5 @@ models/
 .claude/
 docs/
 DESIGN.md
+branding/logo/*
+!branding/logo/kit/

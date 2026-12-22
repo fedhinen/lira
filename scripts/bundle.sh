@@ -14,7 +14,8 @@ cargo build --release --manifest-path "$root/Cargo.toml" --bin "$bin"
 
 app="$root/target/bundle/$name.app"
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp "$root/bundle/Lira.icns" "$app/Contents/Resources/Lira.icns"
 cp "$root/target/release/$bin" "$app/Contents/MacOS/$bin"
 sed -e "s/__ID__/$id/" -e "s/__NAME__/$name/" -e "s/__EXE__/$bin/" -e "s/__VERSION__/$version/g" \
   "$root/bundle/Info.plist" > "$app/Contents/Info.plist"
