@@ -16,6 +16,8 @@ pub struct VadSegment {
     /// Inicio en segundos en el eje del WAV original (= eje de la reunión).
     pub offset_sec: f64,
     pub len_sec: f64,
+    /// Hablante de la diarización (solo pista del sistema), en orden de aparición.
+    pub speaker: Option<u16>,
 }
 
 impl VadSegment {
@@ -108,6 +110,7 @@ impl Vad {
             .map(|r| VadSegment {
                 offset_sec: r.start as f64 / SAMPLE_RATE as f64,
                 len_sec: r.len() as f64 / SAMPLE_RATE as f64,
+                speaker: None,
             })
             .collect())
     }
@@ -272,6 +275,7 @@ mod tests {
         let s = VadSegment {
             offset_sec: 1234.0 * F as f64 / 16_000.0,
             len_sec: 0.5,
+            speaker: None,
         };
         assert_eq!(s.range(), 1234 * F..1234 * F + 8000);
     }

@@ -43,3 +43,12 @@ pub struct Segment {
     pub end: f64,
     pub text: String,
 }
+
+/// Hablante de una reunión. `Segment.speaker` guarda su `label`; el nombre visible
+/// se edita aparte (plan 06) sin reescribir los segmentos.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Speaker {
+    /// `"Persona 1"`, `"Persona 2"`…
+    pub label: String,
+    pub display_name: Option<String>,
+}

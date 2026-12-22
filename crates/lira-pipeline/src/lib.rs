@@ -1,5 +1,7 @@
-//! Pipeline local: remuestreo, VAD, ASR y unión por timestamps (plan 02).
+//! Pipeline local: remuestreo, VAD, diarización, ASR y unión por timestamps (planes 02 y 03).
 pub mod asr;
+pub mod assign;
+pub mod diarize;
 pub mod merge;
 pub mod models;
 pub mod resample;
@@ -7,7 +9,7 @@ pub mod vad;
 
 use asr::AsrEngine;
 use lira_core::paths::{MIC_WAV, SYSTEM_WAV};
-use lira_core::{Segment, Source};
+use lira_core::{Segment, Source, Speaker};
 use models::{ModelId, ensure_model};
 use parakeet_rs::ort;
 use serde::{Deserialize, Serialize};
@@ -33,6 +35,8 @@ pub struct PipelineConfig {
     pub engine: Engine,
     /// Solo Whisper: `Some("es" | "en")` o `None` para autodetectar.
     pub language: Option<String>,
+    /// Diarización con `ExecutionMode::CoreMlFast` (ventana de 2 s) en vez de `CoreMl`.
+    pub fast_diarization: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +44,7 @@ pub enum ProgressStage {
     Download,
     Resample,
     Vad,
+    Diarize,
     Asr,
 }
 
@@ -54,11 +59,15 @@ pub struct ProgressEvent {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Transcript {
     pub segments: Vec<Segment>,
+    /// Hablantes de la pista del sistema, en orden de aparición.
+    #[serde(default)]
+    pub speakers: Vec<Speaker>,
 }
 
 /// Procesa `mic.wav` y `system.wav` de una carpeta de reunión. Un modelo cargado
-/// a la vez (VAD de las dos pistas, luego ASR de las dos) y una pista en memoria
-/// a la vez: tras su VAD, cada pista a 16 kHz pasa a un temporal en disco.
+/// a la vez (VAD de las dos pistas, diarización del sistema, ASR de las dos) y una
+/// pista en memoria a la vez: tras su VAD, cada pista a 16 kHz pasa a un temporal
+/// en disco; la del sistema se retiene además hasta diarizarla.
 pub fn run(
     meeting_dir: &Path,
     config: &PipelineConfig,
@@ -85,20 +94,38 @@ pub fn run(
         Engine::Whisper => ensure_model(ModelId::WhisperLargeV3Turbo, download)?
             .join(ModelId::WhisperLargeV3Turbo.main_file()),
     };
+    let diar_mode = if config.fast_diarization {
+        speakrs::ExecutionMode::CoreMlFast
+    } else {
+        speakrs::ExecutionMode::CoreMl
+    };
+    send(ProgressStage::Download, None, 0.0);
+    let diar_models = diarize::ensure_models(diar_mode)?;
     let env = ort::init().build()?;
 
     let mut vad = Vad::new(&vad_model, &env)?;
     let mut tracks = Vec::new();
+    let mut system_samples = Vec::new();
     for (src, name) in [(Source::Mic, MIC_WAV), (Source::System, SYSTEM_WAV)] {
         let samples = resample::resample_to_16k(&meeting_dir.join(name), |f| {
             send(ProgressStage::Resample, Some(src), f)
         })?;
         let segs = vad.segments(&samples, |f| send(ProgressStage::Vad, Some(src), f))?;
         let tmp = TempTrack::write(meeting_dir.join(format!("{name}.16k.f32")), &samples)?;
-        drop(samples);
+        if src == Source::System {
+            system_samples = samples;
+        }
         tracks.push((src, tmp, segs));
     }
     drop(vad);
+
+    send(ProgressStage::Diarize, Some(Source::System), 0.0);
+    let turns = diarize::diarize(&diar_models, diar_mode, &system_samples)?;
+    drop(system_samples);
+    send(ProgressStage::Diarize, Some(Source::System), 1.0);
+    if let Some((_, _, segs)) = tracks.last_mut() {
+        *segs = assign::assign(std::mem::take(segs), &turns);
+    }
 
     let mut engine = load_engine(config, &asr_model, &env)?;
     let mut by_track = Vec::new();
@@ -121,8 +148,18 @@ pub fn run(
 
     let system = by_track.pop().unwrap_or_default();
     let mic = by_track.pop().unwrap_or_default();
+    let mut speakers: Vec<Speaker> = Vec::new();
+    for s in &system {
+        if s.speaker != UNKNOWN_SPEAKER && !speakers.iter().any(|x| x.label == s.speaker) {
+            speakers.push(Speaker {
+                label: s.speaker.clone(),
+                display_name: None,
+            });
+        }
+    }
     Ok(Transcript {
         segments: merge::merge(mic, system),
+        speakers,
     })
 }
 
@@ -143,11 +180,15 @@ fn load_engine(
     })
 }
 
+/// Segmento del sistema sin turno de diarización cerca.
+const UNKNOWN_SPEAKER: &str = "Persona ?";
+
 /// Frases del ASR → segmentos en el eje de la reunión (relativo + `offset_sec`).
 fn to_segments(src: Source, seg: &VadSegment, r: asr::AsrOutput) -> Vec<Segment> {
-    let speaker = match src {
-        Source::Mic => "Yo",
-        Source::System => "Otros", // el plan 03 lo sustituye por la diarización
+    let speaker = match (src, seg.speaker) {
+        (Source::Mic, _) => "Yo".to_string(),
+        (Source::System, Some(n)) => format!("Persona {}", n + 1),
+        (Source::System, None) => UNKNOWN_SPEAKER.to_string(),
     };
     let mut sentences = r.sentences;
     if sentences.is_empty() && !r.text.is_empty() {
@@ -158,7 +199,7 @@ fn to_segments(src: Source, seg: &VadSegment, r: asr::AsrOutput) -> Vec<Segment>
         .map(|(a, b, text)| Segment {
             id: 0,
             source: src,
-            speaker: speaker.into(),
+            speaker: speaker.clone(),
             start: seg.offset_sec + a.clamp(0.0, seg.len_sec),
             end: seg.offset_sec + b.clamp(a.max(0.0), seg.len_sec),
             text,
@@ -220,6 +261,8 @@ pub enum Error {
     Parakeet(#[from] parakeet_rs::Error),
     #[error("{0}")]
     Asr(String),
+    #[error("diarización: {0}")]
+    Diarize(String),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
@@ -233,6 +276,7 @@ mod tests {
         let seg = VadSegment {
             offset_sec: 100.0,
             len_sec: 5.0,
+            speaker: Some(1),
         };
         let r = asr::AsrOutput {
             text: "Hola. Adiós.".into(),
@@ -246,8 +290,8 @@ mod tests {
         assert_eq!(
             got,
             vec![
-                (100.5, 101.5, "Otros".into()),
-                (102.0, 105.0, "Otros".into())
+                (100.5, 101.5, "Persona 2".into()),
+                (102.0, 105.0, "Persona 2".into())
             ]
         );
     }
@@ -260,12 +304,14 @@ mod tests {
         let seg = VadSegment {
             offset_sec: 0.5,
             len_sec: 0.25,
+            speaker: None,
         };
         assert_eq!(t.read(&seg).unwrap(), samples[8000..12_000]);
         // Un rango que se sale de la pista se recorta.
         let seg = VadSegment {
             offset_sec: 1.9,
             len_sec: 1.0,
+            speaker: None,
         };
         assert_eq!(t.read(&seg).unwrap().len(), 1600);
         drop(t);

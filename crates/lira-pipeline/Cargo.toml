@@ -13,6 +13,8 @@ rubato = "5.1"
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
+# Con `coreml` no usa ort; `online` da ModelManager (descarga con caché propia).
+speakrs = { version = "0.8.1", default-features = false, features = ["coreml", "online"] }
 thiserror.workspace = true
 ureq = { version = "3.6", default-features = false, features = ["native-tls"] }
 whisper-rs = { version = "0.16", optional = true }

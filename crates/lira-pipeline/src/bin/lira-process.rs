@@ -6,21 +6,28 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::Instant;
 
-const USAGE: &str = "uso: lira-process <dir> [--engine parakeet|whisper]";
+const USAGE: &str = "uso: lira-process <dir> [--engine parakeet|whisper] [--fast-diar]";
 
 fn main() -> anyhow::Result<()> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let (dir, engine) = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        [d] => (d, Engine::Parakeet),
-        [d, "--engine", "parakeet"] => (d, Engine::Parakeet),
-        [d, "--engine", "whisper"] => (d, Engine::Whisper),
-        _ => bail!(USAGE),
-    };
-    let dir = PathBuf::from(dir);
-    let config = PipelineConfig {
-        engine,
-        language: None,
-    };
+    let mut dir = None;
+    let mut config = PipelineConfig::default();
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--engine" => {
+                config.engine = match args.next().as_deref() {
+                    Some("parakeet") => Engine::Parakeet,
+                    Some("whisper") => Engine::Whisper,
+                    _ => bail!(USAGE),
+                }
+            }
+            "--fast-diar" => config.fast_diarization = true,
+            _ if dir.is_none() && !a.starts_with("--") => dir = Some(PathBuf::from(a)),
+            _ => bail!(USAGE),
+        }
+    }
+    let Some(dir) = dir else { bail!(USAGE) };
+    let engine = config.engine;
 
     let (tx, rx) = mpsc::channel::<lira_pipeline::ProgressEvent>();
     let printer = std::thread::spawn(move || {
