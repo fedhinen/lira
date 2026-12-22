@@ -1,0 +1,75 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="branding/logo/kit/variants/lira-horizontal-white.svg">
+    <img src="branding/logo/kit/lira-horizontal.svg" alt="Lira" width="280">
+  </picture>
+</p>
+
+<p align="center">Notas de reuniones para macOS: graba sin bot, transcribe en local y resume con citas.</p>
+
+---
+
+Lira graba el audio del sistema y tu micrófono durante una videollamada, sin unirse a la reunión. Al detener la grabación transcribe en tu Mac, separa quién habla y genera un título, un resumen, decisiones y elementos de acción. Cada punto del resumen cita el fragmento de la transcripción que lo respalda.
+
+## Qué hace
+
+- **Graba sin bot**: audio del sistema y micrófono en dos pistas, directo a disco. Se puede pausar.
+- **Notas durante la llamada**: editor por bloques (títulos, listas, tareas, menú `/`) desde la ventana principal o el panel flotante, que no roba el foco.
+- **Transcripción local**: VAD, diarización y ASR con Parakeet TDT v3 (o Whisper). Español e inglés.
+- **Resumen con citas**: título, resumen, decisiones y elementos de acción; las notas que escribiste pesan más. Se puede regenerar con otro proveedor sin volver a transcribir.
+- **Historial**: búsqueda de texto completo (sin importar tildes), renombrar hablantes, exportar a Markdown.
+
+## Privacidad
+
+El audio **nunca sale de tu Mac**. Solo la transcripción y tus notas se envían al proveedor de LLM que configures. Las claves de API se guardan en el Llavero de macOS; Bedrock usa tus credenciales de AWS.
+
+Grabar sin bot no avisa a los demás participantes. En muchos lugares hay que informarles o pedirles consentimiento.
+
+## Requisitos
+
+- macOS 15 o posterior, Apple Silicon (pensada para una M1 con 8 GB).
+- Una cuenta en **OpenAI**, **Anthropic** o **Amazon Bedrock** para los resúmenes.
+- Espacio para los modelos de transcripción, que se descargan la primera vez y se verifican con SHA-256.
+
+## Instalación
+
+1. Descarga `Lira-<versión>.zip` de [Releases](../../releases) y mueve `Lira.app` a Aplicaciones.
+2. La app está firmada ad-hoc, no notarizada. La primera vez ábrela con clic derecho → **Abrir**, o quita la cuarentena:
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Lira.app
+   ```
+3. Concede **Grabación de pantalla y audio del sistema** y **Micrófono** en la pantalla de bienvenida. macOS aplica el primero al reabrir la app.
+4. En **Ajustes**, elige el proveedor de LLM y pega tu clave (o el perfil y la región de AWS para Bedrock).
+
+## Compilar desde el código
+
+Necesitas Rust estable (edición 2024) y las Command Line Tools de Xcode.
+
+```sh
+cargo run -p lira              # la app
+cargo run -p lira -- --gallery # galería de componentes
+scripts/bundle.sh lira         # target/bundle/Lira.app (release, firmada ad-hoc)
+```
+
+Herramientas de línea de comandos para probar cada etapa por separado:
+
+| Binario | Qué hace |
+|---|---|
+| `lira-rec [--out DIR]` | Graba sistema y micrófono a WAV |
+| `lira-process <dir> [--engine parakeet\|whisper]` | Transcribe y diariza una grabación |
+| `lira-summarize <dir> --provider …` | Resume una transcripción con un proveedor |
+
+## Estructura
+
+| Ruta | Contenido |
+|---|---|
+| `app/` | Interfaz en [gpui](https://www.gpui.rs): ventanas, componentes y orquestador |
+| `crates/lira-core` | Tipos compartidos, estados de la reunión y rutas |
+| `crates/lira-capture` | Captura con ScreenCaptureKit y permisos |
+| `crates/lira-pipeline` | Remuestreo, VAD, diarización y ASR |
+| `crates/lira-llm` | Proveedores de LLM y esquema del resumen |
+| `crates/lira-store` | SQLite con búsqueda de texto completo |
+| `infra/bedrock-lira.yaml` | CloudFormation: perfil de inferencia y rol mínimo para Bedrock |
+| `branding/logo/kit` | Logo, ícono y [guía de marca](branding/logo/kit/GUIA.md) |
+
+Los datos viven en `~/Library/Application Support/Lira` (base de datos, grabaciones y modelos).
