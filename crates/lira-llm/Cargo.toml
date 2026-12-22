@@ -13,3 +13,5 @@ keyring = "4.2"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 aws-config = { version = "1.15", features = ["behavior-version-latest"] }
 aws-sdk-bedrockruntime = "1.161"
+aws-sdk-bedrock = "1.174"
+dirs.workspace = true

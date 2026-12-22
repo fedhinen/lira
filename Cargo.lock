@@ -674,6 +674,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "aws-sdk-bedrock"
+version = "1.174.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "46ce5c8ee0f2934dd82731f101e04944e60aba269a80c1f43668f714550cbd81"
+dependencies = [
+ "arc-swap",
+ "aws-credential-types",
+ "aws-runtime",
+ "aws-smithy-async",
+ "aws-smithy-http",
+ "aws-smithy-json",
+ "aws-smithy-observability",
+ "aws-smithy-runtime",
+ "aws-smithy-runtime-api",
+ "aws-smithy-schema",
+ "aws-smithy-types",
+ "aws-types",
+ "fastrand",
+ "regex-lite",
+ "tracing",
+]
+
+[[package]]
 name = "aws-sdk-bedrockruntime"
 version = "1.161.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3828,7 +3851,9 @@ name = "lira-llm"
 version = "0.1.0"
 dependencies = [
  "aws-config",
+ "aws-sdk-bedrock",
  "aws-sdk-bedrockruntime",
+ "dirs",
  "keyring",
  "lira-core",
  "reqwest",

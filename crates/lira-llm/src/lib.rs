@@ -1,5 +1,6 @@
 //! Nota estructurada de una reunión a partir de su transcripción, con un contrato que
 //! implementan OpenAI, Anthropic y Amazon Bedrock. Solo sale del equipo el texto.
+pub mod aws;
 mod prompt;
 pub mod providers;
 pub mod schema;
