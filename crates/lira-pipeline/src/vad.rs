@@ -28,6 +28,25 @@ impl VadSegment {
     }
 }
 
+/// Une trozos seguidos del mismo hablante separados por ≤ `max_gap` s mientras el tramo
+/// no pase de `max_len` s. Whisper codifica siempre 30 s: con trozos cortos sueltos paga
+/// la ventana entera cada vez y, sin contexto, alucina más.
+pub fn group(segs: &[VadSegment], max_len: f64, max_gap: f64) -> Vec<VadSegment> {
+    let mut out: Vec<VadSegment> = Vec::with_capacity(segs.len());
+    for &s in segs {
+        if let Some(g) = out.last_mut() {
+            let end = s.offset_sec + s.len_sec;
+            let gap = s.offset_sec - (g.offset_sec + g.len_sec);
+            if g.speaker == s.speaker && gap <= max_gap && end - g.offset_sec <= max_len {
+                g.len_sec = end - g.offset_sec;
+                continue;
+            }
+        }
+        out.push(s);
+    }
+    out
+}
+
 /// Parámetros en muestras a 16 kHz.
 #[derive(Debug, Clone, Copy)]
 pub struct VadOptions {
@@ -182,6 +201,33 @@ pub fn split(probs: &[f32], total: usize, o: &VadOptions) -> Vec<std::ops::Range
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn group_joins_close_same_speaker_pieces() {
+        let s = |offset_sec, len_sec, speaker| VadSegment { offset_sec, len_sec, speaker };
+        let got = group(
+            &[
+                s(0.0, 2.0, Some(0)),
+                s(3.0, 2.0, Some(0)), // hueco 1 s: se une → 0..5
+                s(5.5, 2.0, Some(1)), // otro hablante
+                s(11.0, 2.0, Some(1)), // hueco 3.5 s
+                s(14.0, 24.0, Some(1)), // tramo 11..38 > 25 s
+                s(40.0, 30.0, None), // ya más largo que el tope: solo
+            ],
+            25.0,
+            3.0,
+        );
+        assert_eq!(
+            got,
+            [
+                s(0.0, 5.0, Some(0)),
+                s(5.5, 2.0, Some(1)),
+                s(11.0, 2.0, Some(1)),
+                s(14.0, 24.0, Some(1)),
+                s(40.0, 30.0, None),
+            ]
+        );
+    }
 
     /// Probabilidades por frame: `(frames, p)` concatenados.
     fn probs(parts: &[(usize, f32)]) -> Vec<f32> {

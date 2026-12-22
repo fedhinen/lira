@@ -28,6 +28,8 @@ pub enum Event {
     SummaryDone,
     Fail(String),
     Retry,
+    /// Rehacer el resumen con los segmentos guardados (desde Ready o tras fallar el resumen).
+    Regenerate,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -69,6 +71,14 @@ impl MeetingState {
                     ..
                 },
                 E::Retry,
+            ) => S::Summarizing,
+            (
+                S::Ready
+                | S::Error {
+                    stage: Stage::Summarizing,
+                    ..
+                },
+                E::Regenerate,
             ) => S::Summarizing,
             _ => {
                 return Err(TransitionError {
@@ -116,6 +126,7 @@ mod tests {
             E::SummaryDone,
             E::Fail("x".into()),
             E::Retry,
+            E::Regenerate,
         ]
     }
 
@@ -132,6 +143,8 @@ mod tests {
             (S::Summarizing, E::Fail("x".into()), err(Stage::Summarizing)),
             (err(Stage::Processing), E::Retry, S::Processing),
             (err(Stage::Summarizing), E::Retry, S::Summarizing),
+            (S::Ready, E::Regenerate, S::Summarizing),
+            (err(Stage::Summarizing), E::Regenerate, S::Summarizing),
         ]
     }
 

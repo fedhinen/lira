@@ -50,10 +50,11 @@ fn parse_config(text: &str) -> Profiles {
             if let Some(n) = name {
                 out.push((n.to_owned(), HashMap::new()));
             }
-        } else if current && let Some((k, v)) = line.split_once('=') {
-            if let Some((_, keys)) = out.last_mut() {
-                keys.insert(k.trim().to_owned(), v.trim().to_owned());
-            }
+        } else if current
+            && let Some((k, v)) = line.split_once('=')
+            && let Some((_, keys)) = out.last_mut()
+        {
+            keys.insert(k.trim().to_owned(), v.trim().to_owned());
         }
     }
     out
@@ -94,7 +95,7 @@ pub async fn ensure_session(profile: &str) -> Result<(), LlmError> {
         return Err(first);
     }
     // shortcut: bloquea el hilo mientras dura el login; pasar a spawn_blocking cuando lo llame la UI.
-    let status = std::process::Command::new("aws")
+    let status = std::process::Command::new(aws_cli())
         .args(["sso", "login", "--profile", profile])
         .status()
         .map_err(|e| {
@@ -108,6 +109,17 @@ pub async fn ensure_session(profile: &str) -> Result<(), LlmError> {
         )));
     }
     credentials(profile).await
+}
+
+/// Abierta desde Finder, la app hereda un PATH mínimo (`/usr/bin:/bin:…`) sin `aws`:
+/// se prueban también las rutas del instalador oficial y de Homebrew.
+fn aws_cli() -> PathBuf {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .chain(["/usr/local/bin", "/opt/homebrew/bin"].map(PathBuf::from))
+        .map(|d| d.join("aws"))
+        .find(|p| p.is_file())
+        .unwrap_or_else(|| "aws".into())
 }
 
 async fn credentials(profile: &str) -> Result<(), LlmError> {

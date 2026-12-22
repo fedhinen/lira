@@ -2,12 +2,7 @@ use lira_core::Segment;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
-/// Nota del usuario con su marca de tiempo en el eje de la reunión (segundos).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct NoteBlock {
-    pub at: f64,
-    pub text: String,
-}
+pub use lira_core::NoteBlock;
 
 #[derive(Debug, Clone, Default)]
 pub struct SummaryInput {

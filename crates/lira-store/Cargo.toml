@@ -1,0 +1,11 @@
+[package]
+name = "lira-store"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+lira-core.workspace = true
+rusqlite = { version = "0.44", features = ["bundled"] }
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true

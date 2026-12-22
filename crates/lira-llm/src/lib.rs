@@ -141,7 +141,6 @@ mod tests {
     use lira_core::{Segment, Source};
     use serde_json::json;
     use std::sync::Mutex;
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// Proveedor falso: responde con `f` y registra cada petición.
     struct Fake<F> {

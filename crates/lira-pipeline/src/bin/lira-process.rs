@@ -6,10 +6,12 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::Instant;
 
-const USAGE: &str = "uso: lira-process <dir> [--engine parakeet|whisper] [--fast-diar]";
+const USAGE: &str =
+    "uso: lira-process <dir> [--engine parakeet|whisper] [--fast-diar] [--db PATH]";
 
 fn main() -> anyhow::Result<()> {
     let mut dir = None;
+    let mut db: Option<PathBuf> = None;
     let mut config = PipelineConfig::default();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -22,6 +24,7 @@ fn main() -> anyhow::Result<()> {
                 }
             }
             "--fast-diar" => config.fast_diarization = true,
+            "--db" => db = Some(args.next().context(USAGE)?.into()),
             _ if dir.is_none() && !a.starts_with("--") => dir = Some(PathBuf::from(a)),
             _ => bail!(USAGE),
         }
@@ -54,6 +57,14 @@ fn main() -> anyhow::Result<()> {
         serde_json::to_string_pretty(&transcript)?,
     )?;
     std::fs::write(dir.join("transcript.txt"), to_text(&transcript))?;
+    if let Some(db) = db {
+        let id = lira_store::meeting_id_from_dir(&dir)
+            .context("con --db, la carpeta debe llamarse como el id (uuid) de la reunión")?;
+        let mut store = lira_store::Store::open(&db)?;
+        store.ensure_meeting(id, &lira_core::MeetingState::Summarizing)?;
+        store.save_transcript(id, &transcript.segments, &transcript.speakers)?;
+        store.set_state(id, &lira_core::MeetingState::Summarizing)?;
+    }
     eprintln!(
         "{} segmentos en {:.1} s ({engine:?}) → {}",
         transcript.segments.len(),

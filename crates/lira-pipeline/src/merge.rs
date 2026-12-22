@@ -1,23 +1,26 @@
 //! Une las pistas mic y system en una transcripción ordenada y numerada.
 use lira_core::Segment;
 
-/// Solape mínimo (sobre la duración del segmento de mic) para considerarlo eco.
-const ECHO_OVERLAP: f64 = 0.8;
-const ECHO_SIMILARITY: f64 = 0.85;
+// Sin auriculares el mic capta el altavoz, y el ASR transcribe ese eco distinto y con
+// otros cortes que la pista del sistema: se compara por palabras contra todo lo que suena
+// a la vez, no texto contra un solo segmento.
+/// Margen (s) entre pistas al buscar qué suena a la vez.
+const ECHO_SLACK: f64 = 0.5;
+/// Fracción mínima del segmento de mic cubierta por voz del sistema.
+const ECHO_COVER: f64 = 0.5;
+/// Fracción de palabras del mic que aparecen (aproximadas) en el sistema.
+const ECHO_RECALL: f64 = 0.6;
+const ECHO_WORD_SIM: f64 = 0.75;
+/// Muletillas cortas ("Yeah.", "Mm.") dentro de voz del sistema: suelen ser eco mal oído.
+const FILLER_WORDS: usize = 2;
+const FILLER_COVER: f64 = 0.8;
 
 /// Descarta el eco del altavoz en el micrófono, ordena por `start` y numera desde 1.
 pub fn merge(mic: Vec<Segment>, system: Vec<Segment>) -> Vec<Segment> {
-    let sys_norm: Vec<String> = system.iter().map(|s| normalize(&s.text)).collect();
+    let sys_words: Vec<Vec<String>> = system.iter().map(|s| words(&s.text)).collect();
     let mut out: Vec<Segment> = mic
         .into_iter()
-        .filter(|m| {
-            let len = m.end - m.start;
-            let mn = normalize(&m.text);
-            !system.iter().zip(&sys_norm).any(|(s, sn)| {
-                let overlap = m.end.min(s.end) - m.start.max(s.start);
-                len > 0.0 && overlap / len > ECHO_OVERLAP && similarity(&mn, sn) > ECHO_SIMILARITY
-            })
-        })
+        .filter(|m| !is_echo(m, &system, &sys_words))
         .collect();
     out.extend(system);
     // Estable: a igual `start`, mic antes que system.
@@ -28,15 +31,51 @@ pub fn merge(mic: Vec<Segment>, system: Vec<Segment>) -> Vec<Segment> {
     out
 }
 
-/// Minúsculas, solo letras y dígitos, espacios simples.
-fn normalize(s: &str) -> String {
+fn is_echo(m: &Segment, system: &[Segment], sys_words: &[Vec<String>]) -> bool {
+    let near: Vec<usize> = (0..system.len())
+        .filter(|&i| system[i].start < m.end + ECHO_SLACK && system[i].end > m.start - ECHO_SLACK)
+        .collect();
+    let mw = words(&m.text);
+    if near.is_empty() || mw.is_empty() {
+        return false;
+    }
+    let len = (m.end - m.start).max(1e-6);
+    let cover = near
+        .iter()
+        .map(|&i| (m.end.min(system[i].end) - m.start.max(system[i].start)).max(0.0))
+        .sum::<f64>()
+        / len;
+    if mw.len() <= FILLER_WORDS && cover >= FILLER_COVER {
+        return true;
+    }
+    let hits = mw
+        .iter()
+        .filter(|w| {
+            near.iter()
+                .flat_map(|&i| &sys_words[i])
+                .any(|v| similarity(w, v) >= ECHO_WORD_SIM)
+        })
+        .count();
+    cover > ECHO_COVER && hits as f64 / mw.len() as f64 >= ECHO_RECALL
+}
+
+/// Palabras en minúsculas, sin acentos ni puntuación.
+fn words(s: &str) -> Vec<String> {
     s.chars()
-        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
         .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' => 'a',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            c if c.is_alphanumeric() => c,
+            _ => ' ',
+        })
         .collect::<String>()
         .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+        .map(String::from)
+        .collect()
 }
 
 /// 1 − distancia de Levenshtein / longitud mayor, sobre caracteres.
@@ -121,6 +160,24 @@ mod tests {
         assert_eq!(similarity("abc", "abc"), 1.0);
         assert_eq!(similarity("abc", "xyz"), 0.0);
         assert!((similarity("gato", "pato") - 0.75).abs() < 1e-9);
-        assert_eq!(normalize("¿Cómo  ESTÁN?"), "cómo están");
+        assert_eq!(words("¿Cómo  ESTÁN?"), ["como", "estan"]);
+    }
+
+    #[test]
+    fn drops_echo_split_differently_and_misheard() {
+        // Casos reales: el mic abarca dos segmentos del sistema y el ASR cambia palabras.
+        let m = vec![
+            seg(Source::Mic, 34.7, 43.7, "de Palacio ya no comentaron nada de la B P C les mandé el correo"),
+            seg(Source::Mic, 92.1, 93.5, "Eh, Berenice y Cockey"),
+            seg(Source::Mic, 319.9, 320.3, "Yeah."),
+        ];
+        let s = vec![
+            seg(Source::System, 34.5, 41.7, "De Palacio, eh, ya no comentaron nada de la BPC, les mandé el correo"),
+            seg(Source::System, 41.7, 43.7, "Este aprovecho para"),
+            seg(Source::System, 90.5, 93.5, "Pero eso quién te lo dijo, eh Berenice y Jorge"),
+            seg(Source::System, 319.9, 327.4, "Eh, ahorita vamos a tener llamada a las diez"),
+        ];
+        let out = merge(m, s);
+        assert!(out.iter().all(|s| s.source == Source::System), "{out:?}");
     }
 }

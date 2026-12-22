@@ -57,6 +57,21 @@ fn microphone_status() -> AuthStatus {
     }
 }
 
+/// `[AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:]`: muestra
+/// el aviso del sistema si aún no se preguntó; la respuesta llega después (hay que volver a `check`).
+pub fn request_microphone() {
+    type Send = unsafe extern "C" fn(*const c_void, *const c_void, *const c_void, *const c_void);
+    // BOOL ocupa un byte (mismo ABI que `u8`); el resultado se ignora.
+    let done = block2::RcBlock::new(|_: u8| {});
+    unsafe {
+        let class = objc_getClass(c"AVCaptureDevice".as_ptr());
+        let sel = sel_registerName(c"requestAccessForMediaType:completionHandler:".as_ptr());
+        let send: Send = std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+        // AVFoundation copia el bloque, así que puede soltarse al volver.
+        send(class, sel, AVMediaTypeAudio, block2::RcBlock::as_ptr(&done).cast());
+    }
+}
+
 pub fn check() -> PermissionStatus {
     let screen = if unsafe { CGPreflightScreenCaptureAccess() } {
         AuthStatus::Granted
@@ -69,10 +84,13 @@ pub fn check() -> PermissionStatus {
     }
 }
 
-/// Error si falta algún permiso. Sin permiso de pantalla pide acceso
-/// (abre el aviso o Ajustes); macOS solo lo aplica tras reiniciar la app.
+/// Error si falta algún permiso. Pide los que falten: micrófono con el aviso del sistema;
+/// pantalla con su aviso o Ajustes (macOS solo lo aplica tras reiniciar la app).
 pub fn ensure() -> Result<(), crate::CaptureError> {
     let s = check();
+    if s.microphone == AuthStatus::NotDetermined {
+        request_microphone();
+    }
     if s.screen != AuthStatus::Granted {
         unsafe { CGRequestScreenCaptureAccess() };
         return Err(crate::CaptureError::PermissionDenied(Permission::Screen));

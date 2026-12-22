@@ -20,8 +20,10 @@ fn err(e: whisper_rs::WhisperError) -> Error {
 
 impl Whisper {
     pub fn new(model: &Path, language: Option<String>) -> Result<Self> {
-        let ctx = WhisperContext::new_with_params(model, WhisperContextParameters::default())
-            .map_err(err)?;
+        let mut params = WhisperContextParameters::default();
+        // Más rápido en Metal; solo choca con DTW, que no usamos.
+        params.flash_attn(true);
+        let ctx = WhisperContext::new_with_params(model, params).map_err(err)?;
         let state = ctx.create_state().map_err(err)?;
         Ok(Self {
             state,

@@ -25,8 +25,8 @@ pub const SAMPLE_RATE: u32 = 16_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Engine {
-    #[default]
     Parakeet,
+    #[default]
     Whisper,
 }
 
@@ -130,6 +130,14 @@ pub fn run(
     let mut engine = load_engine(config, &asr_model, &env)?;
     let mut by_track = Vec::new();
     for (src, tmp, segs) in &tracks {
+        // Whisper rinde con tramos de hasta 25 s; Parakeet va bien con los trozos del VAD.
+        let grouped;
+        let segs = if config.engine == Engine::Whisper {
+            grouped = vad::group(segs, 25.0, 3.0);
+            &grouped
+        } else {
+            segs
+        };
         let mut out = Vec::new();
         for (i, seg) in segs.iter().enumerate() {
             let samples = tmp.read(seg)?;

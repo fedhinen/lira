@@ -52,3 +52,10 @@ pub struct Speaker {
     pub label: String,
     pub display_name: Option<String>,
 }
+
+/// Nota del usuario con su marca de tiempo en el eje de la reunión (segundos).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NoteBlock {
+    pub at: f64,
+    pub text: String,
+}

@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 const USAGE: &str = "uso:
   lira-summarize <dir> --provider anthropic|openai|bedrock [--model M] [--base-url U]
                  [--profile P] [--region R] [--context-limit N] [--max-tokens N]
-                 [--language L] [--instructions TEXTO]
+                 [--language L] [--instructions TEXTO] [--db PATH]
   lira-summarize --set-key anthropic|openai      (lee la clave de stdin)
   lira-summarize --list-profiles
   lira-summarize --list-models [--profile P] [--region R]";
@@ -49,6 +49,7 @@ struct Args {
     max_tokens: Option<u32>,
     language: Option<String>,
     instructions: Option<String>,
+    db: Option<PathBuf>,
     set_key: Option<ProviderKind>,
     list_profiles: bool,
     list_models: bool,
@@ -81,6 +82,7 @@ fn parse_args() -> anyhow::Result<Args> {
             "--max-tokens" => a.max_tokens = Some(value()?.parse()?),
             "--language" => a.language = Some(value()?),
             "--instructions" => a.instructions = Some(value()?),
+            "--db" => a.db = Some(value()?.into()),
             "--set-key" => a.set_key = Some(kind(Some(value()?))?),
             "--list-profiles" => a.list_profiles = true,
             "--list-models" => a.list_models = true,
@@ -129,7 +131,22 @@ async fn main() -> anyhow::Result<()> {
     let (Some(dir), Some(kind)) = (args.dir.clone(), args.provider) else {
         bail!(USAGE)
     };
-    let input = read_input(&dir, &args)?;
+    let db = match &args.db {
+        Some(path) => {
+            let id = lira_store::meeting_id_from_dir(&dir)
+                .context("con --db, la carpeta debe llamarse como el id (uuid) de la reunión")?;
+            let store = lira_store::Store::open(path)?;
+            store.ensure_meeting(id, &lira_core::MeetingState::Summarizing)?;
+            Some((store, id))
+        }
+        None => None,
+    };
+    let mut input = read_input(&dir, &args)?;
+    if let Some((store, id)) = &db
+        && input.user_notes.is_empty()
+    {
+        input.user_notes = store.notes(*id)?;
+    }
     let cfg = ProviderConfig {
         kind,
         model: args.model.clone().unwrap_or_else(|| match kind {
@@ -175,6 +192,16 @@ async fn main() -> anyhow::Result<()> {
         serde_json::to_string_pretty(&file)?,
     )?;
     std::fs::write(dir.join("summary.md"), to_markdown(&summary))?;
+    if let Some((mut store, id)) = db {
+        store.save_summary(
+            id,
+            &serde_json::to_string(&summary)?,
+            &summary.title,
+            kind.as_str(),
+            &cfg.model,
+        )?;
+        store.set_state(id, &lira_core::MeetingState::Ready)?;
+    }
     eprintln!("→ {}", dir.join("summary.md").display());
     Ok(())
 }

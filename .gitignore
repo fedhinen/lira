@@ -3,3 +3,7 @@
 .env
 *.app/
 models/
+.DS_Store
+.claude/
+docs/
+DESIGN.md
