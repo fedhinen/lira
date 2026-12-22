@@ -1,0 +1,109 @@
+# Bedrock para Lira: un perfil de inferencia de aplicación (para ver el gasto de la app
+# en Cost Explorer) y un rol temporal con permisos mínimos para invocarlo.
+#
+# Despliegue (en la región donde se invocará el modelo):
+#   aws cloudformation deploy --template-file infra/bedrock-lira.yaml --stack-name lira-bedrock \
+#     --capabilities CAPABILITY_IAM \
+#     --parameter-overrides 'TrustedPrincipalArn=arn:aws:iam::<cuenta>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<PermissionSet>_*'
+#
+# Perfil en ~/.aws/config que asume el rol a partir de una sesión SSO (perfil "dev"):
+#   [profile lira]
+#   role_arn = <salida RoleArn>
+#   source_profile = dev
+#   role_session_name = lira
+#   region = <región del stack>
+#
+# Uso: lira-summarize <dir> --provider bedrock --profile lira --model <salida InferenceProfileArn>
+#
+# Gasto: activa la etiqueta de asignación de costes "app" en Billing > Cost allocation tags;
+# a partir de entonces Cost Explorer agrupa el gasto del perfil por app=<CostTag>.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Lira - perfil de inferencia de aplicación de Bedrock y rol para invocarlo
+
+Parameters:
+  SourceProfileId:
+    Type: String
+    Default: global.anthropic.claude-sonnet-5-6
+    Description: Perfil de inferencia de sistema que se copia (global. o us./eu./apac.).
+  FoundationModelId:
+    Type: String
+    Default: anthropic.claude-sonnet-5-6
+    Description: Modelo base de ese perfil, para los permisos.
+  CostTag:
+    Type: String
+    Default: lira
+    Description: Valor de la etiqueta "app" para agrupar el gasto.
+  TrustedPrincipalArn:
+    Type: String
+    Description: >-
+      ARN (admite comodines) de quien puede asumir el rol, por ejemplo el rol SSO de un
+      permission set: arn:aws:iam::<cuenta>:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_<Nombre>_*
+
+Resources:
+  InferenceProfile:
+    Type: AWS::Bedrock::ApplicationInferenceProfile
+    Properties:
+      InferenceProfileName: !Sub "${CostTag}-${AWS::StackName}"
+      Description: Lira resumen de reuniones
+      ModelSource:
+        CopyFrom: !Sub "arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${SourceProfileId}"
+      Tags:
+        - Key: app
+          Value: !Ref CostTag
+
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Rol temporal de Lira para invocar Bedrock
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          # Confía en la cuenta y filtra por el ARN del que asume: los roles SSO tienen
+          # un sufijo aleatorio y no se pueden poner directamente como Principal.
+          - Effect: Allow
+            Principal:
+              AWS: !Sub "arn:aws:iam::${AWS::AccountId}:root"
+            Action: sts:AssumeRole
+            Condition:
+              ArnLike:
+                aws:PrincipalArn: !Ref TrustedPrincipalArn
+      Policies:
+        - PolicyName: lira-bedrock
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: InvokeProfiles
+                Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource:
+                  - !GetAtt InferenceProfile.InferenceProfileArn
+                  - !Sub "arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${SourceProfileId}"
+              # El modelo base en cada región a la que enruta el perfil (y "sin región" para
+              # los perfiles global.), solo a través de los perfiles anteriores.
+              - Sid: InvokeModelViaProfile
+                Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource:
+                  - !Sub "arn:aws:bedrock:*::foundation-model/${FoundationModelId}"
+                  - !Sub "arn:aws:bedrock:::foundation-model/${FoundationModelId}"
+                Condition:
+                  StringLike:
+                    bedrock:InferenceProfileArn:
+                      - !GetAtt InferenceProfile.InferenceProfileArn
+                      - !Sub "arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${SourceProfileId}"
+              - Sid: ListModels
+                Effect: Allow
+                Action:
+                  - bedrock:ListFoundationModels
+                  - bedrock:ListInferenceProfiles
+                  - bedrock:GetInferenceProfile
+                Resource: "*"
+
+Outputs:
+  InferenceProfileArn:
+    Description: Valor de --model para lira-summarize
+    Value: !GetAtt InferenceProfile.InferenceProfileArn
+  RoleArn:
+    Description: role_arn del perfil de ~/.aws/config
+    Value: !GetAtt Role.Arn
