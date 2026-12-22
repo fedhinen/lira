@@ -1,0 +1,30 @@
+{
+  "id": "resp_67ccd3a9da748190baa7f1570fe91ac604becb25c45c1d41",
+  "object": "response",
+  "created_at": 1766400000,
+  "status": "completed",
+  "error": null,
+  "incomplete_details": null,
+  "model": "gpt-test",
+  "output": [
+    {
+      "type": "reasoning",
+      "id": "rs_67ccd3b5e4c88190a5b0d3ae2f2bd6ff04becb25c45c1d41",
+      "summary": []
+    },
+    {
+      "type": "message",
+      "id": "msg_67ccd3acc8d48190a77525dc6de64b4104becb25c45c1d41",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "{\"title\":\"Weekly sync\",\"summary\":\"The team reviewed the roadmap and agreed to postpone the migration.\",\"key_points\":[{\"text\":\"The migration needs two more weeks of testing.\",\"citations\":[2,7]}],\"action_items\":[{\"text\":\"Update the roadmap document.\",\"owner\":null,\"citations\":[9]}],\"decisions\":[{\"text\":\"Postpone the migration to January.\",\"citations\":[8]}]}",
+          "annotations": []
+        }
+      ]
+    }
+  ],
+  "usage": { "input_tokens": 1210, "output_tokens": 140, "total_tokens": 1350 }
+}
