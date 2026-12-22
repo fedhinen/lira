@@ -160,7 +160,7 @@ Versiones de referencia consultadas en crates.io el 2026-12-21. Se fijan en cada
 | Escritura/lectura de WAV | `hound` 3.5 | |
 | Remuestreo a 16 kHz | `rubato` 5.x | |
 | Cliente HTTP para LLM | `reqwest` 0.13 + `serde` | OpenAI y Anthropic. |
-| Bedrock | `aws-sdk-bedrockruntime` + `aws-config` | API `Converse`. |
+| Bedrock | `aws-sdk-bedrockruntime` + `aws-sdk-bedrock` + `aws-config` | API `Converse`; listado de modelos y perfiles de inferencia. |
 | Runtime asíncrono | `tokio` | Solo en el hilo del LLM; la UI usa el executor de gpui. |
 | Secretos (API keys) | `keyring` 4.x (Llavero de macOS) | No guardar claves en texto plano. |
 
@@ -208,8 +208,8 @@ La salida se pide con un único JSON Schema, que comparten los tres proveedores.
 | Proveedor | API | Salida estructurada | Credenciales | Modelo por defecto |
 |---|---|---|---|---|
 | **OpenAI** | Responses API | `text.format` = `json_schema`, `strict: true` | Clave en el llavero | configurable |
-| **Anthropic** | Messages API | `output_config.format` = `json_schema` | Clave en el llavero | `claude-sonnet-5-5` |
-| **Amazon Bedrock** | `Converse` (bedrock-runtime) | `toolConfig` con herramienta forzada (o structured outputs en modelos Claude) | Cadena de credenciales de AWS: perfil y región en Ajustes, sin clave en el llavero | `anthropic.claude-sonnet-5-5` |
+| **Anthropic** | Messages API | `output_config.format` = `json_schema` | Clave en el llavero | `claude-sonnet-5-6` |
+| **Amazon Bedrock** | `Converse` (bedrock-runtime) | `outputConfig.textFormat` = `json_schema` | Cadena de credenciales de AWS: perfil de `~/.aws/config` y región en Ajustes (login SSO si la sesión venció), sin clave en el llavero | `global.anthropic.claude-sonnet-5-6` o un perfil de inferencia de aplicación |
 
 Cada proveedor declara: nombre, URL base (o región), modelo, credenciales y límite de contexto.
 

@@ -31,11 +31,11 @@ Un crate `lira-llm` con `trait LlmProvider`, las tres implementaciones, un JSON 
 | `reqwest` | 0.13 (`json`, `rustls`) | OpenAI y Anthropic |
 | `tokio` | 1.55 (`rt-multi-thread`, `macros`, `time`) | Runtime del hilo LLM |
 | `serde`, `serde_json` | 1 | Tipos y schema |
-| `schemars` | 1 | Genera el JSON Schema desde `MeetingSummary` (después se ajusta: `additionalProperties: false` y todos los campos `required`) |
+| `aws-sdk-bedrock` | 1.174 | `ListFoundationModels` y `ListInferenceProfiles` |
+| `fastrand` | 2 | Jitter del backoff |
 | `aws-config` | 1.15 (`behavior-version-latest`) | Credenciales y región |
 | `aws-sdk-bedrockruntime` | 1.161 | API `Converse` |
 | `keyring` | 4.2 (backend del llavero de macOS) | Claves de OpenAI y Anthropic |
-| `async-trait` | 0.1 | Solo si hace falta `dyn LlmProvider` (el trait async nativo no es compatible con `dyn`) |
 | `thiserror` | 2 | `LlmError` |
 
 ## Archivos y módulos
@@ -83,17 +83,21 @@ El proveedor solo sabe hacer una llamada con salida estructurada. `summarize_mee
 - Cabecera `Authorization: Bearer <clave del llavero>`. El modelo por defecto lo elige el usuario en Ajustes; no se fija ninguno en el código.
 
 **Anthropic**: `POST {base_url|https://api.anthropic.com}/v1/messages`
-- Cabeceras `x-api-key` y `anthropic-version` (se fija la versión vigente al implementar; consultar los docs oficiales).
-- Cuerpo: `model` (por defecto `claude-sonnet-5-5`), `max_tokens`, `system`, `messages`.
+- Cabeceras `Authorization: Bearer <clave>` (`x-api-key` es legado) y `anthropic-version: 2026-10-21`, la vigente.
+- Cuerpo: `model` (por defecto `claude-sonnet-5-6`), `max_tokens`, `system`, `messages`.
 - `output_config: { format: { type: "json_schema", schema } }`. El schema debe llevar `additionalProperties: false` en cada objeto y no usar las features que no se admiten (ver "Structured outputs schema rules" en los docs).
-- Respuesta: el texto del bloque `content[0]` es el JSON. Se comprueba `stop_reason`: `max_tokens` → `LlmError::Truncated`, que se reintenta con más `max_tokens` o troceando; `refusal` → `LlmError::Refused`.
+- Respuesta: el JSON es el último bloque `text` de `content`. Se comprueba `stop_reason`: `max_tokens` → `LlmError::Truncated`; `refusal` → `LlmError::Refused`; `schema_enforcement_failed` (modelos posteriores a 5.5) → `LlmError::InvalidOutput`.
 - No se envía `temperature` ni la configuración de thinking: se usan los valores por defecto del modelo.
 
 **Amazon Bedrock**: `aws-sdk-bedrockruntime` con `Converse`
 - `aws_config::defaults(BehaviorVersion::latest()).profile_name(p).region(r).load().await`. Se usan las credenciales del sistema (`~/.aws`, SSO o variables de entorno); no se guarda nada en el llavero.
-- `client.converse().model_id(m)` (por defecto `anthropic.claude-sonnet-5-5`, configurable con cualquier modelo de Converse) con `.system(SystemContentBlock::Text(..))`, `.messages(..)` e `.inference_config(max_tokens)`.
-- Salida estructurada portable entre modelos: `.tool_config(ToolConfiguration { tools: [Tool::ToolSpec { name: "meeting_summary", input_schema: Json(schema) }], tool_choice: Tool("meeting_summary") })`. El resultado se lee del bloque `ToolUse.input` (un `Document`, que se convierte a `serde_json::Value`).
-- Errores: `ThrottlingException` → reintento; `AccessDeniedException` o modelo no habilitado → `LlmError::Auth` con un mensaje que explica cómo habilitar el modelo en la consola de Bedrock.
+- `client.converse().model_id(m)` (por defecto el perfil `global.anthropic.claude-sonnet-5-6`, o el ARN de un perfil de inferencia de aplicación) con `.system(SystemContentBlock::Text(..))`, `.messages(..)` e `.inference_config(max_tokens)`.
+- Salida estructurada con `.output_config(OutputConfig { text_format: OutputFormat { type: JsonSchema, structure: JsonSchema(JsonSchemaDefinition { name: "meeting_summary", schema: <JSON como texto> }) } })`. El JSON se lee del bloque de texto. No se usa una herramienta forzada: Claude 5.5 y posteriores rechazan `toolChoice` de tipo `tool` o `any`.
+- Los reintentos del SDK se desactivan (`RetryConfig::disabled()`): los hace `summarize_meeting`.
+- Errores: `ThrottlingException` → reintento; `AccessDeniedException` o modelo no habilitado → `LlmError::Auth` con un mensaje que explica cómo habilitar el modelo en la consola de Bedrock. `ValidationException` → `LlmError::Config` (Bedrock informa así de los schemas rechazados y de las salidas que no lo cumplen).
+- Perfiles: `aws::profiles()` lee `~/.aws/config`. `aws::ensure_session(p)` pide credenciales y, si fallan y el perfil (o su `source_profile`) es de IAM Identity Center, lanza `aws sso login --profile p` (CLI v2, PKCE en el navegador) y vuelve a probar. El rol temporal es un perfil con `role_arn` + `source_profile`, que resuelve `aws-config`.
+- `aws::list_models` lista los perfiles de inferencia (de aplicación y de sistema) y los modelos de texto de la región.
+- `infra/bedrock-lira.yaml`: perfil de inferencia de aplicación etiquetado `app=<CostTag>` (gasto en Cost Explorer) y un rol con permisos mínimos para invocarlo.
 
 ## Prompt
 
@@ -115,7 +119,7 @@ El proveedor solo sabe hacer una llamada con salida estructurada. `summarize_mee
 2. Si superan `context_limit × 0.6`, se trocea en bloques consecutivos por segmentos completos, con un tamaño objetivo de `context_limit × 0.4`.
 3. Fase *map*: cada bloque genera un `MeetingSummary` parcial con el mismo schema, con citas a sus propios ids (globales, así que no hay que remapear).
 4. Fase *reduce*: se envían los resúmenes parciales y las notas del usuario, y sale el `MeetingSummary` final. Las citas se conservan de los parciales.
-5. Con los límites por defecto (Claude 5.5, 1M de tokens) casi nunca se trocea; está pensado para modelos pequeños en Bedrock u OpenAI.
+5. Con los límites por defecto (Claude 5.6, 1M de tokens) casi nunca se trocea; está pensado para modelos pequeños en Bedrock u OpenAI.
 
 ## Reintentos y errores
 
@@ -137,7 +141,7 @@ El proveedor solo sabe hacer una llamada con salida estructurada. `summarize_mee
 ## Riesgos
 
 - **Diferencias de schema entre proveedores.** OpenAI en modo `strict` exige todos los campos en `required` y opcionales como `["string","null"]`. Se usa un único schema compatible con los tres.
-- **Modelos de Bedrock sin herramientas.** Algunos modelos de Converse no admiten `toolChoice` forzado. Se documenta la lista de modelos probados y se da un error claro con los demás.
+- **Modelos de Bedrock sin salida estructurada.** `outputConfig.textFormat` solo funciona en los modelos que la admiten (ver "models at a glance" en la guía de Bedrock). Con los demás, Bedrock devuelve `ValidationException`, que llega como `LlmError::Config` con el mensaje de AWS.
 - **Privacidad.** Se registra qué proveedor y modelo se usaron (`provider_used`, `model_used`). No se registra el contenido en los logs.
 
 ## Verificación
@@ -155,3 +159,26 @@ El proveedor solo sabe hacer una llamada con salida estructurada. `summarize_mee
 - Los tres proveedores devuelven un `MeetingSummary` válido con la misma entrada.
 - Las claves solo están en el llavero, y Bedrock funciona con un perfil de AWS.
 - Map/reduce funciona y un fallo deja la reunión en un estado que se puede reintentar.
+
+## Estado
+
+### Hecho (un commit por paso, prefijo `04:`)
+
+- [x] 1. Tipos y schema. El schema está escrito a mano (`schema.rs`, `json!`), sin `schemars`: es una sola estructura y así no hay que retocar lo generado. Dos tests: reglas comunes (`additionalProperties: false`, todo en `required`, sin `$ref`/`oneOf`/`format`/`minLength`/`minimum`…, ≤16 uniones) y claves del schema = claves de un `MeetingSummary` serializado.
+- [x] 2. Prompt (`prompt.rs`) con fases `Whole`, `Map` y `Reduce`, y tests de snapshot del mensaje de usuario y del reduce.
+- [x] 3. `secrets.rs` sobre `keyring::Entry::new("dev.lira.app", "openai"|"anthropic")` (API `v1` de keyring 4.2). `--set-key` está en el CLI (paso 8).
+- [x] 4. Proveedores con fixtures en `tests/fixtures/{anthropic,openai,bedrock}.json`. El mapeo HTTP común está en `providers/http.rs`: 401/403 → `Auth`, 429 → `RateLimited` con `retry-after`, 400/404/413/422 → `Config`, el resto → `Server`.
+- [x] 5–7. `summarize_meeting<P: LlmProvider>`: el trait devuelve `impl Future + Send`, sin `dyn` ni `async-trait`; el CLI elige el proveedor con un `match`. El troceado pasa a map/reduce por encima del 60 % del contexto, con bloques del 40 %. Cada bloque map recibe las notas de su tramo y el reduce todas. Reintentos: 4 ante `RateLimited`/`Server`/`Network` (1, 2, 4 y 8 s más hasta un 50 % de jitter, o `retry-after`); un `InvalidOutput` se reintenta 1 vez. Las citas a ids inexistentes se descartan con un aviso por stderr. Tests con un proveedor falso: sin trocear, map/reduce con contexto de 1500, 429 → 529 → 200 con tiempo pausado, se rinde tras 4 reintentos, JSON inválido y sin reintento ante `Refused`.
+- [x] 8. `lira-summarize`: lee `transcript.json` (y `notes.json`, `[{ "at": s, "text": … }]`, si existe), sustituye la etiqueta del hablante por `display_name` y escribe `summary.json` (con `provider_used` y `model_used`) y `summary.md`. Opciones `--set-key`, `--list-profiles` y `--list-models`.
+- [x] Bedrock: perfiles, login SSO, listado de modelos y `infra/bedrock-lira.yaml` (ver "Detalle por proveedor").
+
+### Diferencias con lo planeado
+
+- **Versión y modelo**: `anthropic-version: 2026-10-21`, auth con Bearer y modelo por defecto `claude-sonnet-5-6` (publicado el 21/12/2026; Sonnet 5.5 pasa a legado). En Bedrock, `global.anthropic.claude-sonnet-5-6`: en `bedrock-runtime` los Claude 5.x van por perfil de inferencia.
+- **Bedrock sin herramienta forzada**: Claude 5.5+ devuelve 400 con `toolChoice` forzado. Se usa `outputConfig.textFormat`.
+- **`Truncated` no se reintenta solo**: se devuelve el error y se puede repetir con `--max-tokens` mayor o `--context-limit` menor.
+- **El contexto por defecto de OpenAI** es 128k (el modelo lo elige el usuario y no se conoce su ventana); se cambia con `--context-limit`.
+
+### Pendiente de prueba real
+
+No se ha hecho ninguna llamada a los proveedores ni se ha desplegado la plantilla. Los tres resultados de "Verificación" 2–4 quedan por medir con credenciales reales.
