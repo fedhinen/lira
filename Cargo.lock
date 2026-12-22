@@ -4249,7 +4249,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "lira"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -4269,7 +4269,7 @@ dependencies = [
 
 [[package]]
 name = "lira-capture"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -4284,7 +4284,7 @@ dependencies = [
 
 [[package]]
 name = "lira-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "dirs",
  "serde",
@@ -4294,7 +4294,7 @@ dependencies = [
 
 [[package]]
 name = "lira-llm"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "aws-config",
@@ -4314,7 +4314,7 @@ dependencies = [
 
 [[package]]
 name = "lira-pipeline"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "hound",
@@ -4333,7 +4333,7 @@ dependencies = [
 
 [[package]]
 name = "lira-store"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "lira-core",
  "rusqlite",
