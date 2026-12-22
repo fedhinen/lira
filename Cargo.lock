@@ -3850,6 +3850,7 @@ dependencies = [
 name = "lira-llm"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "aws-config",
  "aws-sdk-bedrock",
  "aws-sdk-bedrockruntime",
