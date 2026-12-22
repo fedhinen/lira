@@ -1,0 +1,15 @@
+{
+  "output": {
+    "message": {
+      "role": "assistant",
+      "content": [
+        {
+          "text": "{\"title\":\"Revisión del presupuesto\",\"summary\":\"Se revisó el gasto del trimestre y se acordó recortar viajes.\",\"key_points\":[{\"text\":\"El gasto en viajes superó la previsión un 20 %.\",\"citations\":[11,12]},{\"text\":\"Las licencias se renuevan en marzo.\",\"citations\":[14]}],\"action_items\":[{\"text\":\"Enviar la nueva política de viajes.\",\"owner\":\"Persona 2\",\"citations\":[16]}],\"decisions\":[{\"text\":\"Congelar los viajes no esenciales hasta abril.\",\"citations\":[15]}]}"
+        }
+      ]
+    }
+  },
+  "stopReason": "end_turn",
+  "usage": { "inputTokens": 2210, "outputTokens": 171, "totalTokens": 2381 },
+  "metrics": { "latencyMs": 5123 }
+}
