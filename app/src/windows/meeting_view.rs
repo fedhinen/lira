@@ -156,6 +156,8 @@ pub fn progress_label(p: ProgressEvent) -> String {
         ProgressStage::Vad => format!("Detectando voz{track}… {pct} %"),
         ProgressStage::Diarize => "Identificando hablantes…".into(),
         ProgressStage::Asr => format!("Transcribiendo{track}… {pct} %"),
+        ProgressStage::Cloud => "Transcribiendo en la nube…".into(),
+        ProgressStage::Waiting => "Esperando al proveedor o a la red… Continuará donde se quedó.".into(),
     }
 }
 

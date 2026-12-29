@@ -21,8 +21,8 @@
 	<key>LSMinimumSystemVersion</key>
 	<string>15.0</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Lira graba tu voz durante la reunión. El audio no sale de este equipo.</string>
+	<string>Lira graba tu voz durante la reunión. El audio no sale de este equipo salvo que elijas transcribir con una API.</string>
 	<key>NSScreenCaptureUsageDescription</key>
-	<string>Lira graba el audio del sistema para oír a los demás participantes. El audio no sale de este equipo.</string>
+	<string>Lira graba el audio del sistema para oír a los demás participantes. El audio no sale de este equipo salvo que elijas transcribir con una API.</string>
 </dict>
 </plist>

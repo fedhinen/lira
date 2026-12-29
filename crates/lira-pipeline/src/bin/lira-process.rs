@@ -1,13 +1,14 @@
 //! Procesa una carpeta de reunión y escribe `transcript.json` y `transcript.txt`.
 use anyhow::{Context, bail};
-use lira_pipeline::{Engine, PipelineConfig, Transcript, run};
+use lira_pipeline::{Cloud, Engine, PipelineConfig, Transcript, clear_checkpoint, run};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::Instant;
 
 const USAGE: &str =
-    "uso: lira-process <dir> [--engine parakeet|whisper] [--fast-diar] [--db PATH]";
+    "uso: lira-process <dir> [--engine parakeet|whisper|openai|groq|assemblyai] [--fast-diar] [--db PATH]
+openai, groq y assemblyai envían el audio y leen la clave de LIRA_API_KEY";
 
 fn main() -> anyhow::Result<()> {
     let mut dir = None;
@@ -20,7 +21,8 @@ fn main() -> anyhow::Result<()> {
                 config.engine = match args.next().as_deref() {
                     Some("parakeet") => Engine::Parakeet,
                     Some("whisper") => Engine::Whisper,
-                    _ => bail!(USAGE),
+                    Some(id) => Engine::Cloud(Cloud::from_id(id).context(USAGE)?),
+                    None => bail!(USAGE),
                 }
             }
             "--fast-diar" => config.fast_diarization = true,
@@ -47,7 +49,8 @@ fn main() -> anyhow::Result<()> {
     });
 
     let t0 = Instant::now();
-    let result = run(&dir, &config, &tx);
+    let key = std::env::var("LIRA_API_KEY").ok();
+    let result = run(&dir, &config, key.as_deref().map(str::trim), &tx);
     drop(tx);
     printer.join().ok();
     let transcript = result.with_context(|| format!("procesando {}", dir.display()))?;
@@ -65,6 +68,7 @@ fn main() -> anyhow::Result<()> {
         store.save_transcript(id, &transcript.segments, &transcript.speakers)?;
         store.set_state(id, &lira_core::MeetingState::Summarizing)?;
     }
+    clear_checkpoint(&dir);
     eprintln!(
         "{} segmentos en {:.1} s ({engine:?}) → {}",
         transcript.segments.len(),

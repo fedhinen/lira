@@ -101,7 +101,7 @@ impl Render for Onboarding {
                         .child(headline().child("Antes de grabar"))
                         .child(caption().child(
                             "Lira graba tu micrófono y el audio del sistema, sin unirse a la reunión. \
-                             El audio no sale de tu Mac.",
+                             El audio no sale de tu Mac, salvo que elijas transcribir con una API en Ajustes.",
                         )),
                 )
                 .child(group(

@@ -8,7 +8,7 @@ pub mod schema;
 mod secrets;
 mod types;
 
-pub use secrets::{get_api_key, set_api_key};
+pub use secrets::{get_api_key, get_key, set_api_key, set_key};
 pub use types::*;
 
 use prompt::Phase;

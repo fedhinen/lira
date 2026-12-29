@@ -11,6 +11,7 @@ use gpui_component::button::Button;
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::menu::{DropdownMenu, PopupMenuItem};
 use lira_llm::ProviderKind;
+use lira_pipeline::Cloud;
 
 pub const PROVIDERS: [(ProviderKind, &str); 3] = [
     (ProviderKind::OpenAi, "OpenAI"),
@@ -22,9 +23,11 @@ pub struct SettingsView {
     model: Entity<InputState>,
     context: Entity<InputState>,
     key: Entity<InputState>,
+    asr_key: Entity<InputState>,
     region: Entity<InputState>,
     profiles: Vec<String>,
     key_status: Option<(bool, SharedString)>,
+    asr_key_status: Option<(bool, SharedString)>,
     test_status: Option<(bool, SharedString)>,
     _subs: Vec<Subscription>,
 }
@@ -59,6 +62,46 @@ fn kind(cx: &App) -> ProviderKind {
     Orchestrator::global(cx).read(cx).core.provider_config().kind
 }
 
+/// Proveedor de transcripción si el motor elegido es una API.
+fn cloud(cx: &App) -> Option<Cloud> {
+    get(cx, "engine").as_deref().and_then(Cloud::from_id)
+}
+
+/// Aviso "hay una clave guardada" de una cuenta del llavero.
+fn saved_key(account: &str) -> Option<(bool, SharedString)> {
+    (lira_llm::get_key(account).ok())
+        .map(|_| (true, "Hay una clave guardada en el llavero.".into()))
+}
+
+/// Estado de la clave del motor de transcripción: si falta, se avisa antes de grabar.
+fn asr_key_status(p: Cloud) -> Option<(bool, SharedString)> {
+    saved_key(p.id()).or_else(|| {
+        let text = format!("Falta la clave de {}: sin ella no se podrá transcribir.", p.name());
+        Some((false, text.into()))
+    })
+}
+
+/// Guarda en el llavero lo escrito en `input` y lo vacía: la clave no se vuelve a mostrar.
+/// `None` si no hay nada escrito.
+fn store_key(
+    input: &Entity<InputState>,
+    account: &str,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<(bool, SharedString)> {
+    let v = input.read(cx).value().trim().to_string();
+    if v.is_empty() {
+        return None;
+    }
+    Some(match lira_llm::set_key(account, &v) {
+        Ok(()) => {
+            input.update(cx, |s, cx| s.set_value("", window, cx));
+            (true, "Clave guardada en el llavero.".into())
+        }
+        Err(e) => (false, format!("No se pudo guardar: {e}").into()),
+    })
+}
+
 impl SettingsView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut input = |cx: &mut Context<Self>, ph: &str, masked: bool| {
@@ -67,7 +110,8 @@ impl SettingsView {
         };
         let model = input(cx, "Modelo", false);
         let context = input(cx, "Tokens", false);
-        let key = input(cx, "Pega la clave y pulsa Enter", true);
+        let key = input(cx, "Pega la clave", true);
+        let asr_key = input(cx, "Pega la clave", true);
         let region = input(cx, "Región (p. ej. us-east-1)", false);
         let mut subs = Vec::new();
         // Modelo y límite se guardan por proveedor.
@@ -86,29 +130,25 @@ impl SettingsView {
                 set(cx, "aws_region", &v);
             }
         }));
-        subs.push(cx.subscribe_in(&key, window, |this: &mut Self, s, e: &InputEvent, window, cx| {
+        subs.push(cx.subscribe_in(&key, window, |this: &mut Self, _, e: &InputEvent, window, cx| {
             if matches!(e, InputEvent::PressEnter { .. }) {
-                let v = s.read(cx).value().trim().to_string();
-                if v.is_empty() {
-                    return;
-                }
-                let k = kind(cx);
-                this.key_status = Some(match lira_llm::set_api_key(k, &v) {
-                    Ok(()) => (true, "Clave guardada en el llavero.".into()),
-                    Err(e) => (false, format!("No se pudo guardar: {e}").into()),
-                });
-                // La clave no se vuelve a mostrar.
-                s.update(cx, |s, cx| s.set_value("", window, cx));
-                cx.notify();
+                this.save_key(window, cx);
+            }
+        }));
+        subs.push(cx.subscribe_in(&asr_key, window, |this: &mut Self, _, e: &InputEvent, window, cx| {
+            if matches!(e, InputEvent::PressEnter { .. }) {
+                this.save_asr_key(window, cx);
             }
         }));
         let mut this = Self {
             model,
             context,
             key,
+            asr_key,
             region,
             profiles: lira_llm::aws::profiles().unwrap_or_default(),
             key_status: None,
+            asr_key_status: cloud(cx).and_then(asr_key_status),
             test_status: None,
             _subs: subs,
         };
@@ -134,15 +174,45 @@ impl SettingsView {
         });
         self.region.update(cx, |s, cx| s.set_value(region, window, cx));
         self.key_status = (k != ProviderKind::Bedrock)
-            .then(|| lira_llm::get_api_key(k).ok())
-            .flatten()
-            .map(|_| (true, "Hay una clave guardada en el llavero.".into()));
+            .then(|| saved_key(k.as_str()))
+            .flatten();
         self.test_status = None;
     }
 
     fn set_provider(&mut self, k: ProviderKind, window: &mut Window, cx: &mut Context<Self>) {
         set(cx, "provider", k.as_str());
         self.load(window, cx);
+        cx.notify();
+    }
+
+    fn save_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let account = kind(cx).as_str();
+        if let Some(s) = store_key(&self.key, account, window, cx) {
+            // La cuenta de OpenAI sirve para resumir y para transcribir.
+            if s.0 && cloud(cx).is_some_and(|p| p.id() == account) {
+                self.asr_key_status = Some(s.clone());
+            }
+            self.key_status = Some(s);
+            cx.notify();
+        }
+    }
+
+    fn save_asr_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(p) = cloud(cx) else { return };
+        if let Some(s) = store_key(&self.asr_key, p.id(), window, cx) {
+            if s.0 && kind(cx).as_str() == p.id() {
+                self.key_status = Some(s.clone());
+            }
+            self.asr_key_status = Some(s);
+            cx.notify();
+        }
+    }
+
+    fn set_engine(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        set(cx, "engine", id);
+        // Lo que se dejó a medio escribir era la clave de otro proveedor.
+        self.asr_key.update(cx, |s, cx| s.set_value("", window, cx));
+        self.asr_key_status = Cloud::from_id(id).and_then(asr_key_status);
         cx.notify();
     }
 
@@ -215,6 +285,15 @@ fn block(title: &'static str, help: &'static str) -> gpui::Div {
         )
 }
 
+fn key_row(input: &Entity<InputState>, save: impl IntoElement) -> gpui::Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .child(div().flex_1().child(Input::new(input).mask_toggle()))
+        .child(save)
+}
+
 fn status(s: &Option<(bool, SharedString)>) -> Option<gpui::Div> {
     s.clone().map(|(ok, text)| {
         if ok {
@@ -241,6 +320,8 @@ impl Render for SettingsView {
         if cfg!(feature = "whisper") {
             engines.push(("whisper", "Whisper"));
         }
+        engines.extend(Cloud::ALL.map(|c| (c.id(), c.name())));
+        let cloud = cloud(cx);
         div()
             .id("settings-scroll")
             .size_full()
@@ -259,9 +340,15 @@ impl Render for SettingsView {
                             .flex_col()
                             .gap(px(4.))
                             .child(headline().child("Ajustes"))
-                            .child(caption().child(format!(
-                                "El audio no sale de tu Mac. Solo la transcripción y tus notas se envían a {provider_name}."
-                            ))),
+                            .child(caption().child(match cloud {
+                                Some(p) => format!(
+                                    "El audio de tus reuniones se envía a {} para transcribirlo. La transcripción y tus notas se envían a {provider_name}.",
+                                    p.name()
+                                ),
+                                None => format!(
+                                    "El audio no sale de tu Mac. Solo la transcripción y tus notas se envían a {provider_name}."
+                                ),
+                            })),
                     )
                     .child(
                         block("Proveedor", "Quién genera el título y el resumen.")
@@ -285,7 +372,14 @@ impl Render for SettingsView {
                                     ))),
                             )
                             .when(k != ProviderKind::Bedrock, |d| {
-                                d.child(field("Clave de API", Input::new(&self.key).mask_toggle()))
+                                d.child(field(
+                                    "Clave de API",
+                                    key_row(
+                                        &self.key,
+                                        button("key-save", "Guardar", Kind::Secondary, None)
+                                            .on_click(cx.listener(|this, _, w, cx| this.save_key(w, cx))),
+                                    ),
+                                ))
                                     .children(status(&self.key_status))
                             })
                             .when(k == ProviderKind::Bedrock, |d| {
@@ -335,7 +429,7 @@ impl Render for SettingsView {
                             }),
                     )
                     .child(
-                        block("Transcripción", "Se hace en tu Mac al terminar la grabación.")
+                        block("Transcripción", "Se hace al terminar la grabación. Parakeet y Whisper funcionan en tu Mac; el resto recibe el audio.")
                             .child(field(
                                 "Idioma de las reuniones",
                                 chips(
@@ -347,10 +441,26 @@ impl Render for SettingsView {
                             ))
                             .child(field(
                                 "Motor",
-                                chips("engine", &engines, |v| v == engine, |v, _, cx| {
-                                    set(cx, "engine", v)
+                                chips("engine", &engines, |v| v == engine, move |v, w, cx| {
+                                    view.update(cx, |s, cx| s.set_engine(v, w, cx))
                                 }),
-                            )),
+                            ))
+                            .when_some(cloud, |d, p| {
+                                d.child(caption().child(match p {
+                                    Cloud::AssemblyAi => "Separa a cada participante.",
+                                    Cloud::OpenAi => "Distingue entre tú y los demás, sin separar a cada participante. Usa la misma clave que los resúmenes con OpenAI.",
+                                    Cloud::Groq => "Distingue entre tú y los demás, sin separar a cada participante. El plan gratuito admite 30 min de audio por hora y 2 h al día: una reunión más larga espera a que se libere el cupo.",
+                                }))
+                                .child(field(
+                                    "Clave de API para transcribir",
+                                    key_row(
+                                        &self.asr_key,
+                                        button("asr-key-save", "Guardar", Kind::Secondary, None)
+                                            .on_click(cx.listener(|this, _, w, cx| this.save_asr_key(w, cx))),
+                                    ),
+                                ))
+                                .children(status(&self.asr_key_status))
+                            }),
                     )
                     .child(
                         block("Privacidad", "Qué se guarda y qué se recuerda al grabar.")

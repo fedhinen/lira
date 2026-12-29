@@ -5,23 +5,24 @@
   </picture>
 </p>
 
-<p align="center">Notas de reuniones para macOS: graba sin bot, transcribe en local y resume con citas.</p>
+<p align="center">Notas de reuniones para macOS: graba sin bot, transcribe en tu Mac o por API y resume con citas.</p>
 
 ---
 
-Lira graba el audio del sistema y tu micrófono durante una videollamada, sin unirse a la reunión. Al detener la grabación transcribe en tu Mac, separa quién habla y genera un título, un resumen, decisiones y elementos de acción. Cada punto del resumen cita el fragmento de la transcripción que lo respalda.
+Lira graba el audio del sistema y tu micrófono durante una videollamada, sin unirse a la reunión. Al detener la grabación transcribe en tu Mac (o con una API, si lo prefieres), separa quién habla y genera un título, un resumen, decisiones y elementos de acción. Cada punto del resumen cita el fragmento de la transcripción que lo respalda.
 
 ## Qué hace
 
 - **Graba sin bot**: audio del sistema y micrófono en dos pistas, directo a disco. Se puede pausar.
 - **Notas durante la llamada**: editor por bloques (títulos, listas, tareas, menú `/`) desde la ventana principal o el panel flotante, que no roba el foco.
 - **Transcripción local**: VAD, diarización y ASR con Parakeet TDT v3 (o Whisper). Español e inglés.
+- **Transcripción por API** (opcional): OpenAI, Groq o AssemblyAI. Se envía un solo audio mono comprimido con las dos pistas. Solo AssemblyAI separa a cada participante; las otras distinguen entre tú y los demás. Si se corta por la red o la cuota, continúa donde se quedó.
 - **Resumen con citas**: título, resumen, decisiones y elementos de acción; las notas que escribiste pesan más. Se puede regenerar con otro proveedor sin volver a transcribir.
 - **Historial**: búsqueda de texto completo (sin importar tildes), renombrar hablantes, exportar a Markdown.
 
 ## Privacidad
 
-El audio **nunca sale de tu Mac**. Solo la transcripción y tus notas se envían al proveedor de LLM que configures. Las claves de API se guardan en el Llavero de macOS; Bedrock usa tus credenciales de AWS.
+Con los motores locales, que son los predeterminados, el audio **no sale de tu Mac**. Si en Ajustes eliges OpenAI, Groq o AssemblyAI para transcribir, el audio de la reunión se envía a ese proveedor; en AssemblyAI, Lira pide borrarlo al terminar. Por lo demás, solo la transcripción y tus notas se envían al proveedor de LLM que configures. Las claves de API se guardan en el Llavero de macOS; Bedrock usa tus credenciales de AWS.
 
 Grabar sin bot no avisa a los demás participantes. En muchos lugares hay que informarles o pedirles consentimiento.
 
@@ -56,7 +57,7 @@ Herramientas de línea de comandos para probar cada etapa por separado:
 | Binario | Qué hace |
 |---|---|
 | `lira-rec [--out DIR]` | Graba sistema y micrófono a WAV |
-| `lira-process <dir> [--engine parakeet\|whisper]` | Transcribe y diariza una grabación |
+| `lira-process <dir> [--engine parakeet\|whisper\|openai\|groq\|assemblyai]` | Transcribe una grabación (las API leen la clave de `LIRA_API_KEY`) |
 | `lira-summarize <dir> --provider …` | Resume una transcripción con un proveedor |
 
 ## Estructura

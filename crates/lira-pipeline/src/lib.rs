@@ -1,6 +1,8 @@
 //! Pipeline local: remuestreo, VAD, diarización, ASR y unión por timestamps (planes 02 y 03).
+//! `cloud` es la alternativa por API, con su propio flujo.
 pub mod asr;
 pub mod assign;
+mod cloud;
 pub mod diarize;
 pub mod merge;
 pub mod models;
@@ -28,12 +30,46 @@ pub enum Engine {
     Parakeet,
     #[default]
     Whisper,
+    Cloud(Cloud),
+}
+
+/// Proveedor de transcripción por API: el audio sale del equipo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cloud {
+    OpenAi,
+    Groq,
+    AssemblyAi,
+}
+
+impl Cloud {
+    pub const ALL: [Self; 3] = [Self::OpenAi, Self::Groq, Self::AssemblyAi];
+
+    /// Valor del ajuste `engine` y cuenta de su clave en el llavero.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::OpenAi => "openai",
+            Self::Groq => "groq",
+            Self::AssemblyAi => "assemblyai",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::OpenAi => "OpenAI",
+            Self::Groq => "Groq",
+            Self::AssemblyAi => "AssemblyAI",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.id() == id)
+    }
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct PipelineConfig {
     pub engine: Engine,
-    /// Solo Whisper: `Some("es" | "en")` o `None` para autodetectar.
+    /// Whisper y las API: `Some("es" | "en")` o `None` para autodetectar.
     pub language: Option<String>,
     /// Diarización con `ExecutionMode::CoreMlFast` (ventana de 2 s) en vez de `CoreMl`.
     pub fast_diarization: bool,
@@ -46,6 +82,10 @@ pub enum ProgressStage {
     Vad,
     Diarize,
     Asr,
+    /// Espera a una API que no informa de su avance.
+    Cloud,
+    /// Espera a que vuelva la red o a que el proveedor libere cupo.
+    Waiting,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -68,11 +108,17 @@ pub struct Transcript {
 /// a la vez (VAD de las dos pistas, diarización del sistema, ASR de las dos) y una
 /// pista en memoria a la vez: tras su VAD, cada pista a 16 kHz pasa a un temporal
 /// en disco; la del sistema se retiene además hasta diarizarla.
+/// Con `Engine::Cloud` nada de esto aplica: ver `cloud`. Solo ese motor usa `api_key`.
 pub fn run(
     meeting_dir: &Path,
     config: &PipelineConfig,
+    api_key: Option<&str>,
     progress: &Sender<ProgressEvent>,
 ) -> Result<Transcript> {
+    if let Engine::Cloud(c) = config.engine {
+        let key = api_key.ok_or_else(|| Error::Cloud(format!("falta la clave de {}", c.name())))?;
+        return cloud::run(meeting_dir, c, config, key, progress);
+    }
     let send = |stage, track, fraction| {
         // Si nadie escucha el progreso, se sigue igual.
         let _ = progress.send(ProgressEvent {
@@ -82,8 +128,8 @@ pub fn run(
         });
     };
     let download = |_: &str, done: u64, total: Option<u64>| {
-        if let Some(t) = total.filter(|&t| t > 0) {
-            send(ProgressStage::Download, None, done as f32 / t as f32);
+        if let Some(f) = download_fraction(done, total) {
+            send(ProgressStage::Download, None, f);
         }
     };
     // Descargas primero: un fallo de red no desperdicia el VAD.
@@ -93,6 +139,7 @@ pub fn run(
         Engine::Parakeet => ensure_model(ModelId::ParakeetTdtV3, download)?,
         Engine::Whisper => ensure_model(ModelId::WhisperLargeV3Turbo, download)?
             .join(ModelId::WhisperLargeV3Turbo.main_file()),
+        Engine::Cloud(_) => unreachable!("se desvía al empezar"),
     };
     let diar_mode = if config.fast_diarization {
         speakrs::ExecutionMode::CoreMlFast
@@ -156,8 +203,22 @@ pub fn run(
 
     let system = by_track.pop().unwrap_or_default();
     let mic = by_track.pop().unwrap_or_default();
+    let speakers = speakers_of(&system);
+    Ok(Transcript {
+        segments: merge::merge(mic, system),
+        speakers,
+    })
+}
+
+/// Borra lo que las API guardan para reanudar. Llamar cuando la transcripción ya se guardó.
+pub fn clear_checkpoint(meeting_dir: &Path) {
+    cloud::clear_checkpoint(meeting_dir);
+}
+
+/// Hablantes de los segmentos del sistema, en orden de aparición.
+fn speakers_of(segments: &[Segment]) -> Vec<Speaker> {
     let mut speakers: Vec<Speaker> = Vec::new();
-    for s in &system {
+    for s in segments.iter().filter(|s| s.source == Source::System) {
         if s.speaker != UNKNOWN_SPEAKER && !speakers.iter().any(|x| x.label == s.speaker) {
             speakers.push(Speaker {
                 label: s.speaker.clone(),
@@ -165,10 +226,12 @@ pub fn run(
             });
         }
     }
-    Ok(Transcript {
-        segments: merge::merge(mic, system),
-        speakers,
-    })
+    speakers
+}
+
+/// Avance de una descarga, si se conoce el tamaño.
+fn download_fraction(done: u64, total: Option<u64>) -> Option<f32> {
+    total.filter(|&t| t > 0).map(|t| done as f32 / t as f32)
 }
 
 fn load_engine(
@@ -185,6 +248,7 @@ fn load_engine(
             let _ = &config.language;
             return Err(Error::Asr("compilado sin la feature `whisper`".into()));
         }
+        Engine::Cloud(_) => unreachable!("se desvía al empezar"),
     })
 }
 
@@ -271,6 +335,11 @@ pub enum Error {
     Asr(String),
     #[error("diarización: {0}")]
     Diarize(String),
+    #[error("{0}")]
+    Cloud(String),
+    /// La API no acepta la petición: repetirla igual no sirve.
+    #[error("{0}")]
+    Rejected(String),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;

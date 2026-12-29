@@ -7,7 +7,7 @@ use lira_capture::{CaptureError, Recorder};
 use lira_core::{Event, MeetingId, MeetingState, NoteBlock, Stage, paths};
 use lira_llm::providers::{anthropic, anthropic::Anthropic, bedrock, bedrock::Bedrock, openai::OpenAi};
 use lira_llm::{MeetingSummary, ProviderConfig, ProviderKind, SummaryInput, aws, summarize_meeting};
-use lira_pipeline::{Engine, PipelineConfig, ProgressEvent, Transcript};
+use lira_pipeline::{Cloud, Engine, PipelineConfig, ProgressEvent, Transcript};
 use lira_store::Store;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -266,7 +266,8 @@ impl Core {
         PipelineConfig {
             engine: match self.setting("engine").as_deref() {
                 Some("parakeet") => Engine::Parakeet,
-                _ => Engine::Whisper,
+                Some(id) => Cloud::from_id(id).map_or(Engine::Whisper, Engine::Cloud),
+                None => Engine::Whisper,
             },
             language: self.store.meeting(id).ok().and_then(|m| m.language),
             fast_diarization: false,
@@ -530,10 +531,13 @@ impl Orchestrator {
                         .map_err(|e| e.to_string())
                 });
                 match saved {
-                    Ok(()) => match self.core.apply(id, Event::ProcessingDone) {
-                        Ok(_) => self.enqueue(Job::Summarize(id)),
-                        Err(e) => self.last_error = Some(e.to_string()),
-                    },
+                    Ok(()) => {
+                        lira_pipeline::clear_checkpoint(&self.core.meeting_dir(id));
+                        match self.core.apply(id, Event::ProcessingDone) {
+                            Ok(_) => self.enqueue(Job::Summarize(id)),
+                            Err(e) => self.last_error = Some(e.to_string()),
+                        }
+                    }
                     Err(e) => self.fail(id, e),
                 }
             }
@@ -592,8 +596,14 @@ fn spawn_pipeline_worker(
                         let _ = fwd.send_blocking(WorkerMsg::Progress(id, p));
                     }
                 });
-                let r = lira_pipeline::run(&paths::meeting_dir(id), &cfg, &ptx)
-                    .map_err(|e| e.to_string());
+                let key = match cfg.engine {
+                    Engine::Cloud(c) => lira_llm::get_key(c.id()).map(Some),
+                    _ => Ok(None),
+                };
+                let r = key.map_err(|e| e.to_string()).and_then(|key| {
+                    lira_pipeline::run(&paths::meeting_dir(id), &cfg, key.as_deref(), &ptx)
+                        .map_err(|e| e.to_string())
+                });
                 drop(ptx);
                 let _ = forwarder.join();
                 let _ = out.send_blocking(WorkerMsg::Processed(id, r));
