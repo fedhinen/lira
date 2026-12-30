@@ -157,23 +157,6 @@ pub fn run(rx: Receiver<Msg>, dir: &Path) -> Result<WriterStats, hound::Error> {
     })
 }
 
-/// Repara un WAV que no se cerró (cierre forzado): reescribe los tamaños de RIFF y de
-/// `data` a partir de la longitud real del archivo, recortada a muestras completas.
-/// Devuelve la duración resultante en segundos.
-pub fn repair_wav(path: &Path) -> io::Result<f64> {
-    use std::fs::OpenOptions;
-    use std::io::{Seek, SeekFrom, Write};
-    let mut f = OpenOptions::new().read(true).write(true).open(path)?;
-    let start = lira_core::wav::data_start(&mut f)?;
-    let data = (f.metadata()?.len() - start) / 4 * 4; // muestras f32 mono completas
-    f.set_len(start + data)?;
-    f.seek(SeekFrom::Start(4))?;
-    f.write_all(&((start - 8 + data) as u32).to_le_bytes())?;
-    f.seek(SeekFrom::Start(start - 4))?;
-    f.write_all(&(data as u32).to_le_bytes())?;
-    Ok(data as f64 / 4.0 / f64::from(SAMPLE_RATE))
-}
-
 impl From<hound::Error> for crate::CaptureError {
     fn from(e: hound::Error) -> Self {
         match e {
@@ -266,30 +249,5 @@ mod tests {
             assert_eq!(r.len(), 24_000 + 4800, "{f}");
         }
         std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn repair_unfinalized_wav() {
-        let dir = std::env::temp_dir().join(format!("lira-repair-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let p = dir.join("t.wav");
-        let spec = hound::WavSpec {
-            channels: 1,
-            sample_rate: SAMPLE_RATE,
-            bits_per_sample: 32,
-            sample_format: hound::SampleFormat::Float,
-        };
-        let mut w = hound::WavWriter::create(&p, spec).unwrap();
-        (0..1000).for_each(|_| w.write_sample(0.25f32).unwrap());
-        w.flush().unwrap();
-        // Simula un cierre forzado: la cabecera queda sin actualizar y sobra un byte suelto.
-        std::mem::forget(w);
-        let mut f = std::fs::OpenOptions::new().append(true).open(&p).unwrap();
-        std::io::Write::write_all(&mut f, &[1]).unwrap();
-        drop(f);
-        assert_eq!(repair_wav(&p).unwrap(), 1000.0 / f64::from(SAMPLE_RATE));
-        let r = hound::WavReader::open(&p).unwrap();
-        assert_eq!(r.len(), 1000);
-        std::fs::remove_dir_all(&dir).ok();
     }
 }

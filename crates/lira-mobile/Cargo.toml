@@ -1,0 +1,28 @@
+[package]
+name = "lira-mobile"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+# Genera el código Kotlin a partir de la librería compilada (lo llama Gradle).
+[[bin]]
+name = "uniffi-bindgen"
+required-features = ["bindgen"]
+
+[dependencies]
+anyhow.workspace = true
+hound.workspace = true
+lira-core.workspace = true
+lira-engine = { path = "../lira-engine" }
+lira-llm = { path = "../lira-llm", default-features = false }
+lira-pipeline = { path = "../lira-pipeline", default-features = false }
+lira-store.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { version = "1.55", features = ["rt", "time", "net"] }
+uniffi = "0.33"
+
+[features]
+bindgen = ["uniffi/cli"]

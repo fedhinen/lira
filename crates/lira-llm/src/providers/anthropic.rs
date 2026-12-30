@@ -20,7 +20,7 @@ impl Anthropic {
     pub fn new(cfg: &ProviderConfig) -> Result<Self, LlmError> {
         Ok(Self {
             http: http::client(),
-            key: crate::get_api_key(ProviderKind::Anthropic)?,
+            key: crate::api_key(cfg)?,
             base: cfg
                 .base_url
                 .clone()

@@ -11,14 +11,28 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 # v1: llavero del sistema (Keychain en macOS).
-keyring = "4.2"
+keyring = { version = "4.2", optional = true }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
-aws-config = { version = "1.15", features = ["behavior-version-latest"] }
-aws-sdk-bedrockruntime = "1.161"
-aws-sdk-bedrock = "1.174"
-dirs.workspace = true
+aws-config = { version = "1.15", optional = true, features = ["behavior-version-latest"] }
+aws-sdk-bedrockruntime = { version = "1.161", optional = true }
+aws-sdk-bedrock = { version = "1.174", optional = true }
+dirs = { workspace = true, optional = true }
 fastrand = "2"
 tokio = { version = "1.55", features = ["macros", "rt-multi-thread", "time"] }
+
+# El verificador de certificados del sistema necesita inicializarse por JNI: raíces de Mozilla.
+[target.'cfg(target_os = "android")'.dependencies]
+webpki-root-certs = "1"
+
+[[bin]]
+name = "lira-summarize"
+required-features = ["desktop"]
+
+[features]
+default = ["desktop"]
+# Llavero del sistema y credenciales de AWS de ~/.aws. Sin ella (Android) las claves llegan en
+# `ProviderConfig::api_key` y Bedrock va por HTTP.
+desktop = ["dep:keyring", "dep:aws-config", "dep:aws-sdk-bedrockruntime", "dep:aws-sdk-bedrock", "dep:dirs"]
 
 [dev-dependencies]
 tokio = { version = "1.55", features = ["macros", "rt", "test-util"] }

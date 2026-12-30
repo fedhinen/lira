@@ -44,6 +44,19 @@ Grabar sin bot no avisa a los demás participantes. En muchos lugares hay que in
 3. Concede **Grabación de pantalla y audio del sistema** y **Micrófono** en la pantalla de bienvenida. macOS aplica el primero al reabrir la app.
 4. En **Ajustes**, elige el proveedor de LLM y pega tu clave (o el perfil y la región de AWS para Bedrock).
 
+## Android
+
+`android/` es una versión para usar el teléfono como **grabadora** (Android 10 o posterior, arm64). Graba una sola pista en segundo plano, con notas y texto en vivo opcional; al detener transcribe en el teléfono con TinyASR (38 MB, se descarga una vez). El resumen se pide con un botón a OpenAI, Anthropic o Bedrock (con API key y región). No separa hablantes ni sincroniza con el Mac. Las claves se cifran con Android Keystore.
+
+Necesitas el SDK de Android (plataforma 37.2 y NDK 28.2.13676358), JDK 21 y las herramientas de Rust para Android:
+
+```sh
+rustup target add aarch64-linux-android && cargo install cargo-ndk
+cd android && ANDROID_HOME=<ruta del SDK> ./gradlew installDebug
+```
+
+Todavía no hay APK de release: el que sale está firmado para depuración.
+
 ## Compilar desde el código
 
 Necesitas Rust estable (edición 2024) y las Command Line Tools de Xcode.
@@ -67,6 +80,9 @@ Herramientas de línea de comandos para probar cada etapa por separado:
 | Ruta | Contenido |
 |---|---|
 | `app/` | Interfaz en [gpui](https://www.gpui.rs): ventanas, componentes y orquestador |
+| `android/` | App de Android: Kotlin y Compose sobre `lira-mobile` |
+| `crates/lira-mobile` | Núcleo de Android, expuesto a Kotlin con UniFFI |
+| `crates/lira-engine` | Estados y cola de trabajos, comunes al escritorio y a Android |
 | `crates/lira-core` | Tipos compartidos, estados de la reunión y rutas |
 | `crates/lira-capture` | Captura con ScreenCaptureKit y permisos |
 | `crates/lira-pipeline` | Remuestreo, VAD, diarización y ASR |

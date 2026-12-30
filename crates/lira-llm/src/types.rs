@@ -59,12 +59,15 @@ impl ProviderKind {
     }
 }
 
-#[derive(Debug, Clone)]
+// Sin `Debug`: lleva la clave.
+#[derive(Clone)]
 pub struct ProviderConfig {
     pub kind: ProviderKind,
     pub model: String,
     /// OpenAI/Anthropic: permite compatibles y proxys.
     pub base_url: Option<String>,
+    /// Si falta, se usa la del llavero (solo en el escritorio).
+    pub api_key: Option<String>,
     pub aws_profile: Option<String>,
     pub aws_region: Option<String>,
     /// En tokens.

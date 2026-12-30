@@ -1,23 +1,34 @@
 //! Transcripción en vivo con TinyASR. Lee los WAV mientras la captura los escribe: el eje
 //! de tiempo y las pausas ya vienen resueltos, el atraso se queda en disco y un fallo aquí
 //! no toca la grabación. Es una vista previa: al detener, `run` repasa el audio entero.
+//! `run_samples` hace lo mismo con una sola pista cuyas muestras entrega quien llama.
 use crate::asr::tinyasr::{detect, load, text};
+#[cfg(feature = "desktop")]
 use crate::echo::EchoCanceller;
+#[cfg(feature = "desktop")]
 use crate::resample::Downsampler;
 use crate::{Error, Result, SAMPLE_RATE, download_fraction};
 use lira_core::Source;
+#[cfg(feature = "desktop")]
 use lira_core::paths::{MIC_WAV, SYSTEM_WAV};
-use std::fs::File;
-use std::os::unix::fs::FileExt;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+#[cfg(feature = "desktop")]
+use std::{
+    fs::File,
+    os::unix::fs::FileExt,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
+use std::time::Instant;
 use tinyasr::{Event, Models, Options, Session, lid};
 
 /// Frecuencia de los WAV de la captura.
+#[cfg(feature = "desktop")]
 const WAV_RATE: usize = 48_000;
+#[cfg(feature = "desktop")]
 const POLL: Duration = Duration::from_millis(200);
 /// Lectura máxima por pista y vuelta (2 s): al ponerse al día se alternan las pistas.
+#[cfg(feature = "desktop")]
 const MAX_READ: u64 = 2 * WAV_RATE as u64 * 4;
 /// Para detectar el idioma: voz suficiente, o este audio con algo de voz.
 const DETECT_SPEECH: usize = 4 * SAMPLE_RATE as usize;
@@ -35,8 +46,29 @@ pub enum LiveEvent {
     Partial(Source, String),
 }
 
+/// Transcribe las muestras de 16 kHz que dé `samples` (p. ej. un canal) hasta que se acaben.
+/// `language`: `None` = se detecta.
+pub fn run_samples(
+    samples: impl IntoIterator<Item = Vec<f32>>,
+    language: Option<&str>,
+    mut on: impl FnMut(LiveEvent),
+) -> Result<()> {
+    let (models, lid) = load(language.is_none(), 2, |_, done, total| {
+        if let Some(f) = download_fraction(done, total) {
+            on(LiveEvent::Download(f));
+        }
+    })?;
+    on(LiveEvent::Ready);
+    let mut track = Track::new(Source::Mic, &models, language)?;
+    for s in samples {
+        track.push(&s, &models, lid.as_ref(), &mut on)?;
+    }
+    Ok(())
+}
+
 /// Transcribe `mic.wav` y `system.wav` de `dir` hasta que `stop` sea verdadero.
 /// `language`: `None` = se detecta en cada pista.
+#[cfg(feature = "desktop")]
 pub fn run(
     dir: &Path,
     language: Option<&str>,
@@ -54,13 +86,13 @@ pub fn run(
     let mut echo = EchoCanceller::load(&mut progress).map_err(off).ok();
     on(LiveEvent::Ready);
     let mut tracks = [
-        Track::new(Source::Mic, dir.join(MIC_WAV), &models, language)?,
-        Track::new(Source::System, dir.join(SYSTEM_WAV), &models, language)?,
+        (GrowingWav::new(dir.join(MIC_WAV))?, Track::new(Source::Mic, &models, language)?),
+        (GrowingWav::new(dir.join(SYSTEM_WAV))?, Track::new(Source::System, &models, language)?),
     ];
     while !stop.load(Ordering::Relaxed) {
-        let [mic, system] = &mut tracks;
-        let (mut near, more_mic) = mic.wav.read()?;
-        let (far, more_system) = system.wav.read()?;
+        let [(mic_wav, mic), (system_wav, system)] = &mut tracks;
+        let (mut near, more_mic) = mic_wav.read()?;
+        let (far, more_system) = system_wav.read()?;
         if let Some(e) = &mut echo {
             match e.push(&near, &far) {
                 Ok(clean) => near = clean,
@@ -80,6 +112,7 @@ pub fn run(
 }
 
 /// WAV mono f32 de 48 kHz que otro hilo está escribiendo, leído a 16 kHz.
+#[cfg(feature = "desktop")]
 struct GrowingWav {
     path: PathBuf,
     /// Archivo y posición de la siguiente muestra; `None` hasta que tenga cabecera.
@@ -87,6 +120,7 @@ struct GrowingWav {
     down: Downsampler,
 }
 
+#[cfg(feature = "desktop")]
 impl GrowingWav {
     fn new(path: PathBuf) -> Result<Self> {
         Ok(Self {
@@ -127,7 +161,6 @@ enum State<'m> {
 
 struct Track<'m> {
     source: Source,
-    wav: GrowingWav,
     state: State<'m>,
 }
 
@@ -144,10 +177,9 @@ fn session<'m>(models: &'m Models, lang: &str) -> Result<State<'m>> {
 }
 
 impl<'m> Track<'m> {
-    fn new(source: Source, path: PathBuf, models: &'m Models, lang: Option<&str>) -> Result<Self> {
+    fn new(source: Source, models: &'m Models, lang: Option<&str>) -> Result<Self> {
         Ok(Self {
             source,
-            wav: GrowingWav::new(path)?,
             state: match lang {
                 Some(l) => session(models, l)?,
                 None => State::Detecting(Vec::new(), 0),
@@ -204,7 +236,7 @@ impl<'m> Track<'m> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "desktop"))]
 mod tests {
     use super::*;
     use crate::resample::{resample_to_16k, tests::write_wav};

@@ -8,3 +8,6 @@ thiserror.workspace = true
 serde.workspace = true
 uuid.workspace = true
 dirs.workspace = true
+
+[dev-dependencies]
+hound.workspace = true

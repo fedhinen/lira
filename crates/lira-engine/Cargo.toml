@@ -1,0 +1,12 @@
+[package]
+name = "lira-engine"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+jiff = "0.2"
+lira-core.workspace = true
+lira-llm = { path = "../lira-llm", default-features = false }
+lira-pipeline = { path = "../lira-pipeline", default-features = false }
+lira-store.workspace = true

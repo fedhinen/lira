@@ -155,6 +155,7 @@ async fn main() -> anyhow::Result<()> {
             ProviderKind::OpenAi => String::new(),
         }),
         base_url: args.base_url.clone(),
+        api_key: None,
         aws_profile: args.profile.clone(),
         aws_region: args.region.clone(),
         // Claude 5.6 tiene 1M; para OpenAI se asume un modelo de 128k salvo que se indique.

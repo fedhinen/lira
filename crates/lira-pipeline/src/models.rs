@@ -95,6 +95,12 @@ impl ModelId {
         }
     }
 
+    /// Ya está descargado y verificado.
+    pub fn is_ready(self) -> bool {
+        let dir = lira_core::paths::models_dir().join(self.dir_name());
+        self.files().iter().all(|f| dir.join(f.name).exists())
+    }
+
     /// Archivo principal (para modelos de un solo archivo).
     pub fn main_file(self) -> &'static str {
         self.files()[0].name
@@ -112,10 +118,14 @@ pub fn ensure_model(
     let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = lira_core::paths::models_dir().join(id.dir_name());
     fs::create_dir_all(&dir)?;
+    #[cfg(target_os = "android")]
+    let tls = ureq::tls::TlsProvider::Rustls;
+    #[cfg(not(target_os = "android"))]
+    let tls = ureq::tls::TlsProvider::NativeTls;
     let agent = ureq::Agent::config_builder()
         .tls_config(
             ureq::tls::TlsConfig::builder()
-                .provider(ureq::tls::TlsProvider::NativeTls)
+                .provider(tls)
                 .build(),
         )
         .build()

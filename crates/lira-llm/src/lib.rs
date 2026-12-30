@@ -1,13 +1,16 @@
 //! Nota estructurada de una reunión a partir de su transcripción, con un contrato que
 //! implementan OpenAI, Anthropic y Amazon Bedrock. Solo sale del equipo el texto.
+#[cfg(feature = "desktop")]
 pub mod aws;
 mod chunking;
 mod prompt;
 pub mod providers;
 pub mod schema;
+#[cfg(feature = "desktop")]
 mod secrets;
 mod types;
 
+#[cfg(feature = "desktop")]
 pub use secrets::{get_api_key, get_key, set_api_key, set_key};
 pub use types::*;
 
@@ -27,6 +30,17 @@ pub trait LlmProvider: Send + Sync {
         &self,
         req: StructuredRequest,
     ) -> impl Future<Output = Result<Value, LlmError>> + Send;
+}
+
+/// La clave de `cfg` o, en el escritorio, la del llavero.
+fn api_key(cfg: &ProviderConfig) -> Result<String, LlmError> {
+    if let Some(key) = &cfg.api_key {
+        return Ok(key.clone());
+    }
+    #[cfg(feature = "desktop")]
+    return get_api_key(cfg.kind);
+    #[cfg(not(feature = "desktop"))]
+    Err(LlmError::Auth("falta la clave: guárdala en Ajustes".into()))
 }
 
 const MAX_RETRIES: u32 = 4;

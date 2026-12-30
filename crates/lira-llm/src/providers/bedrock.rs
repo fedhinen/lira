@@ -1,6 +1,8 @@
 //! Amazon Bedrock `Converse` con salida estructurada (`outputConfig.textFormat`). Se usa
 //! en lugar de una herramienta forzada porque Claude 5.5+ rechaza `toolChoice` forzado.
 //! Credenciales: la cadena de AWS (perfil de ~/.aws, SSO, rol asumido o variables).
+pub use super::bedrock_http::DEFAULT_MODEL;
+use super::bedrock_http::parse_output;
 use crate::{LlmError, LlmProvider, ProviderConfig, ProviderKind, StructuredRequest};
 use aws_config::{BehaviorVersion, retry::RetryConfig};
 use aws_sdk_bedrockruntime::{
@@ -14,9 +16,6 @@ use aws_sdk_bedrockruntime::{
     },
 };
 use serde_json::Value;
-
-/// Perfil de inferencia global; también vale el ARN de un perfil de aplicación.
-pub const DEFAULT_MODEL: &str = "global.anthropic.claude-sonnet-5-6";
 
 pub struct Bedrock {
     client: Client,
@@ -108,17 +107,6 @@ impl LlmProvider for Bedrock {
     }
 }
 
-pub(crate) fn parse_output(stop_reason: &str, text: Option<&str>) -> Result<Value, LlmError> {
-    match stop_reason {
-        "max_tokens" | "model_context_window_exceeded" => Err(LlmError::Truncated),
-        "content_filtered" | "guardrail_intervened" => Err(LlmError::Refused),
-        "malformed_model_output" => Err(LlmError::InvalidOutput("salida mal formada".into())),
-        _ => super::http::parse_json(
-            text.ok_or_else(|| LlmError::InvalidOutput("respuesta sin texto".into()))?,
-        ),
-    }
-}
-
 fn map_error<R>(err: SdkError<ConverseError, R>, model: &str) -> LlmError
 where
     R: std::fmt::Debug + Send + Sync + 'static,
@@ -146,36 +134,5 @@ where
         | ConverseError::ModelTimeoutException(_)
         | ConverseError::ModelErrorException(_) => LlmError::Server(format!("Bedrock: {msg}")),
         e => LlmError::Server(format!("Bedrock: {}", DisplayErrorContext(&e))),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::MeetingSummary;
-
-    #[test]
-    fn deserializa_fixture() {
-        let resp: Value =
-            serde_json::from_str(include_str!("../../tests/fixtures/bedrock.json")).unwrap();
-        let text = resp["output"]["message"]["content"][0]["text"].as_str();
-        let out = parse_output(resp["stopReason"].as_str().unwrap(), text).unwrap();
-        let s: MeetingSummary = serde_json::from_value(out).unwrap();
-        assert_eq!(s.title, "Revisión del presupuesto");
-        assert_eq!(s.action_items.len(), 1);
-        assert_eq!(s.key_points[1].citations, vec![14]);
-    }
-
-    #[test]
-    fn stop_reasons() {
-        assert_eq!(parse_output("max_tokens", None), Err(LlmError::Truncated));
-        assert_eq!(
-            parse_output("content_filtered", None),
-            Err(LlmError::Refused)
-        );
-        assert!(matches!(
-            parse_output("end_turn", Some("{")),
-            Err(LlmError::InvalidOutput(_))
-        ));
     }
 }

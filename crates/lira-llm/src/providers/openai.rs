@@ -22,7 +22,7 @@ impl OpenAi {
         }
         Ok(Self {
             http: http::client(),
-            key: crate::get_api_key(ProviderKind::OpenAi)?,
+            key: crate::api_key(cfg)?,
             base: cfg
                 .base_url
                 .clone()

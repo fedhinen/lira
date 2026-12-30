@@ -4,7 +4,13 @@ use serde_json::Value;
 use std::time::Duration;
 
 pub(crate) fn client() -> reqwest::Client {
-    reqwest::Client::builder()
+    let builder = reqwest::Client::builder();
+    #[cfg(target_os = "android")]
+    let builder = builder.tls_certs_only(
+        (webpki_root_certs::TLS_SERVER_ROOT_CERTS.iter())
+            .filter_map(|c| reqwest::Certificate::from_der(c).ok()),
+    );
+    builder
         // Las respuestas no van en streaming: el resumen de una reunión larga tarda.
         .timeout(Duration::from_secs(600))
         .connect_timeout(Duration::from_secs(20))
@@ -31,10 +37,16 @@ pub(crate) async fn send(req: reqwest::RequestBuilder) -> Result<Value, LlmError
 }
 
 pub(crate) fn status_error(status: u16, retry_after: Option<Duration>, body: &str) -> LlmError {
-    // Anthropic y OpenAI devuelven `{"error": {"message": ...}}`.
+    // Anthropic y OpenAI devuelven `{"error": {"message": ...}}`; Bedrock, `{"message": ...}`,
+    // con mayúscula si rechaza la clave.
     let msg = serde_json::from_str::<Value>(body)
         .ok()
-        .and_then(|v| v["error"]["message"].as_str().map(str::to_owned))
+        .and_then(|v| {
+            let msg = [&v["error"]["message"], &v["message"], &v["Message"]]
+                .into_iter()
+                .find_map(Value::as_str);
+            msg.map(str::to_owned)
+        })
         .unwrap_or_else(|| format!("HTTP {status}"));
     match status {
         401 | 403 => LlmError::Auth(msg),
@@ -58,6 +70,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn motivo_del_403_de_bedrock() {
+        let e = status_error(403, None, r#"{"Message":"Invalid API Key format"}"#);
+        assert!(matches!(e, LlmError::Auth(m) if m == "Invalid API Key format"));
+    }
+
+    #[test]
     fn errores_por_estado() {
         let body =
             r#"{"type":"error","error":{"type":"authentication_error","message":"invalid x"}}"#;
@@ -70,6 +88,10 @@ mod tests {
             LlmError::RateLimited {
                 retry_after: Some(Duration::from_secs(3))
             }
+        );
+        assert_eq!(
+            status_error(403, None, r#"{"message":"no"}"#),
+            LlmError::Auth("no".into())
         );
         assert!(matches!(status_error(529, None, "x"), LlmError::Server(_)));
         assert!(matches!(status_error(400, None, "{}"), LlmError::Config(_)));

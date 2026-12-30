@@ -1,5 +1,6 @@
 //! Motores de ASR. Reciben un segmento del VAD (16 kHz mono, ≤ 25 s) y devuelven
 //! frases con tiempos relativos al inicio del segmento.
+#[cfg(feature = "desktop")]
 pub mod parakeet;
 pub mod tinyasr;
 #[cfg(feature = "whisper")]

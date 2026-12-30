@@ -13,6 +13,7 @@ gpui_platform.workspace = true
 jiff = "0.2"
 lira-capture = { path = "../crates/lira-capture" }
 lira-core.workspace = true
+lira-engine = { path = "../crates/lira-engine" }
 lira-llm = { path = "../crates/lira-llm" }
 lira-pipeline = { path = "../crates/lira-pipeline" }
 lira-store.workspace = true
