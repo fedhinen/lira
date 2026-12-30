@@ -38,7 +38,6 @@ import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import uniffi.lira_mobile.Recording
-import uniffi.lira_mobile.RecordingState
 
 @Composable
 fun ListScreen(onOpen: (String) -> Unit, onSettings: () -> Unit) {
@@ -53,13 +52,10 @@ fun ListScreen(onOpen: (String) -> Unit, onSettings: () -> Unit) {
     }
     val record = rememberRecord()
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Grabaciones", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            IconAction(Icons.Settings, "Ajustes", onClick = onSettings)
-        }
+        TopBar("Grabaciones") { IconAction(Icons.Settings, "Ajustes", onClick = onSettings) }
         OutlinedTextField(
             query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            placeholder = { Text("Buscar en títulos, notas y texto", color = Tertiary) },
+            placeholder = { Text("Buscar", color = Tertiary) },
             leadingIcon = { Icon(Icons.Search, null, tint = Secondary) },
             trailingIcon = if (query.isEmpty()) null else {
                 { IconAction(Icons.Close, "Borrar búsqueda") { query = "" } }
@@ -73,8 +69,8 @@ fun ListScreen(onOpen: (String) -> Unit, onSettings: () -> Unit) {
             if (!Hub.modelsReady) item { ModelBanner() }
             val list = recordings
             if (list != null && list.isEmpty()) item {
-                if (query.isBlank()) EmptyState("Aún no hay grabaciones", "Pulsa el botón rojo para hacer la primera. Se transcribe en tu teléfono al terminar.")
-                else EmptyState("Nada coincide", "Prueba con otra palabra. No importan las tildes.")
+                if (query.isBlank()) EmptyState("Aún no hay grabaciones", "Pulsa el botón rojo para empezar.")
+                else EmptyState("Nada coincide", "Prueba con otra palabra.")
             }
             // Al buscar, las mejores coincidencias van primero y no se agrupan por día.
             val groups = if (query.isBlank()) list.orEmpty().groupBy { day(it) } else mapOf("Resultados" to list.orEmpty())
@@ -130,8 +126,7 @@ private fun RecordingRow(r: Recording, onClick: () -> Unit) {
         r.snippet?.let { Caption(it.replace('\n', ' ')) }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Caption("${zoned(r.createdAt).text("HH:mm")}  ·  ${clock(r.durationSec)}", Modifier.weight(1f))
-            StateLabel(r.state, Hub.progress[r.id], r.hasSummary)
+            StateLabel(r.state, Hub.progress[r.id])
         }
-        (r.state as? RecordingState.TranscriptionFailed)?.let { Caption(it.message, color = Danger) }
     }
 }

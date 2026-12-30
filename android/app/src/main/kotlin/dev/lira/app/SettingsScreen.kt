@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -42,32 +45,33 @@ fun SettingsScreen(onBack: () -> Unit) {
     var language by remember { mutableStateOf(Hub.lira.setting("language") ?: "auto") }
     var live by remember { mutableStateOf(Hub.lira.setting("live") == "on") }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconAction(Icons.Back, "Volver", onClick = onBack)
-            Text("Ajustes", style = MaterialTheme.typography.titleLarge)
-        }
+        TopBar("Ajustes", onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(28.dp)) {
-            Section("Resumen", "Quién genera el título y el resumen cuando lo pides.") {
+            Section("Resumen") {
                 Segmented(PROVIDERS, provider) {
                     provider = it
                     set("provider", it)
                 }
                 key(provider) { ProviderFields(provider) }
             }
-            Section("Grabación", "Al detener, el audio se transcribe en tu teléfono. El idioma se aplica a las grabaciones nuevas.") {
+            Section("Transcripción") {
+                Caption("Idioma de las grabaciones nuevas")
                 Segmented(LANGUAGES, language) {
                     language = it
                     set("language", it)
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Texto en vivo", style = MaterialTheme.typography.labelLarge)
-                        Caption("Muestra el texto mientras grabas. Gasta más batería.")
-                    }
-                    Switch(live, {
+                Row(
+                    Modifier.toggleable(live, role = Role.Switch) {
                         live = it
                         set("live", if (it) "on" else "off")
-                    })
+                    }.heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Texto en vivo", style = MaterialTheme.typography.labelLarge)
+                        Caption("Gasta más batería.")
+                    }
+                    Switch(live, null)
                 }
             }
             Caption("El audio no sale de tu teléfono. Al resumir, la transcripción y tus notas se envían a ${providerName(provider)}.")
@@ -87,12 +91,12 @@ private fun ProviderFields(id: String) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
-                key, { key = it }, Modifier.weight(1f), label = { Text(if (id == "bedrock") "API key de Bedrock" else "Clave de API") },
-                placeholder = { Text("Pega la clave", color = Tertiary) }, singleLine = true, shape = Control,
+                key, { key = it }, Modifier.weight(1f), label = { Text(if (hasKey) "Clave de API guardada" else "Clave de API") },
+                placeholder = { Text(if (hasKey) "Pega otra para cambiarla" else "Pega la clave", color = Tertiary) }, singleLine = true, shape = Control,
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             )
-            SecondaryButton("Guardar", enabled = key.isNotBlank()) {
+            SecondaryButton("Guardar", Modifier.padding(top = 8.dp), enabled = key.isNotBlank()) {
                 try {
                     Keys.set(context, id, key)
                     key = ""
@@ -102,12 +106,12 @@ private fun ProviderFields(id: String) {
                 }
             }
         }
-        if (hasKey) Status(Success, "Clave guardada y cifrada en el teléfono") else Status(Warning, "Falta la clave")
+        Missing(!hasKey, "Falta la clave")
         Field("Modelo", model) {
             model = it
             set("model.$id", it.trim())
         }
-        if (id == "openai" && model.isBlank()) Status(Warning, "Escribe el modelo que quieres usar")
+        if (id == "openai") Missing(model.isBlank(), "Falta el modelo")
         if (id == "bedrock") {
             Field("Región (p. ej. us-east-1)", region) {
                 region = it
@@ -121,6 +125,10 @@ private fun ProviderFields(id: String) {
     }
 }
 
+/** Aviso con su línea siempre reservada: al resolverse no mueve lo de abajo. */
+@Composable
+private fun Missing(show: Boolean, text: String) = if (show) Status(Warning, text) else Caption("")
+
 @Composable
 private fun Field(label: String, value: String, type: KeyboardType = KeyboardType.Ascii, onChange: (String) -> Unit) =
     OutlinedTextField(
@@ -129,12 +137,9 @@ private fun Field(label: String, value: String, type: KeyboardType = KeyboardTyp
     )
 
 @Composable
-private fun Section(title: String, help: String, content: @Composable () -> Unit) {
+private fun Section(title: String, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column {
-            Text(title, style = MaterialTheme.typography.labelLarge)
-            Caption(help)
-        }
+        Text(title, style = MaterialTheme.typography.labelLarge)
         content()
     }
 }

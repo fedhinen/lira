@@ -102,7 +102,7 @@ fun rememberRecord(): () -> Unit {
         AlertDialog(
             onDismissRequest = { denied = false },
             title = { Text("Falta el permiso del micrófono", style = MaterialTheme.typography.titleLarge) },
-            text = { Text("Sin él, Lira no puede grabar. Actívalo en Permisos → Micrófono.") },
+            text = { Text("Actívalo en Permisos → Micrófono.") },
             confirmButton = {
                 TextButton({
                     denied = false

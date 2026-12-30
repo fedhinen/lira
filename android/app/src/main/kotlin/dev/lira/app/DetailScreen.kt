@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -47,7 +48,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import java.io.File
@@ -61,7 +61,7 @@ import uniffi.lira_mobile.RecordingState
 import uniffi.lira_mobile.Summary
 import uniffi.lira_mobile.SummaryItem
 
-private val TABS = listOf("summary" to "Resumen", "notes" to "Notas", "text" to "Transcripción")
+private val TABS = listOf("summary" to "Resumen", "notes" to "Notas", "text" to "Texto")
 
 /** `MediaPlayer` con estado de Compose. */
 private class Player(path: String) {
@@ -158,15 +158,8 @@ private fun Header(d: Detail, onBack: () -> Unit, onSummarize: () -> Unit) {
     var deleting by remember { mutableStateOf(false) }
     val busy = r.state == RecordingState.Transcribing || r.state == RecordingState.Summarizing
     val subtitle = "${zoned(r.createdAt).text("d 'de' MMMM, HH:mm")}  ·  ${clock(r.durationSec)}"
-    Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconAction(Icons.Back, "Volver", onClick = onBack)
-        Column(Modifier.weight(1f)) {
-            Text(r.name(), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Caption(subtitle)
-                StateLabel(r.state, Hub.progress[r.id], r.hasSummary)
-            }
-        }
+    // El avance sustituye a la fecha: la cabecera no cambia de alto.
+    TopBar(r.name(), onBack, below = { if (busy) StateLabel(r.state, Hub.progress[r.id]) else Caption(if (r.title.isNullOrBlank()) clock(r.durationSec) else subtitle) }) {
         Box {
             IconAction(Icons.More, "Más acciones") { menu = true }
             DropdownMenu(menu, { menu = false }) {
@@ -196,7 +189,7 @@ private fun Header(d: Detail, onBack: () -> Unit, onSummarize: () -> Unit) {
     if (deleting) AlertDialog(
         { deleting = false },
         title = { Text("¿Eliminar la grabación?", style = MaterialTheme.typography.titleLarge) },
-        text = { Text("Se borran el audio, la transcripción, las notas y el resumen. No se puede deshacer.") },
+        text = { Text("Se borra todo: audio, texto, notas y resumen. No se puede deshacer.") },
         confirmButton = {
             TextButton({
                 deleting = false
@@ -280,9 +273,11 @@ private fun SummaryTab(d: Detail, onCite: (UInt) -> Unit, onSummarize: () -> Uni
         if (s == null) item {
             when {
                 d.recording.state == RecordingState.Summarizing ->
-                    EmptyState("Resumiendo…", "Puedes salir de la app: te esperará aquí.")
-                d.phrases.isEmpty() -> EmptyState("Aún no hay resumen", "Hace falta la transcripción para poder resumir.")
-                else -> EmptyState("Aún no hay resumen", "Genera un título, los puntos clave, las decisiones y las tareas, con citas a la grabación.") {
+                    EmptyState("Resumiendo…", "Puedes salir de la app.")
+                d.phrases.isEmpty() && d.recording.state == RecordingState.Ready ->
+                    EmptyState("No se detectó voz", "No hay nada que resumir.")
+                d.phrases.isEmpty() -> EmptyState("Aún no hay resumen", "Primero hace falta la transcripción.")
+                else -> EmptyState("Aún no hay resumen", "Saca las tareas, las decisiones y los puntos clave.") {
                     PrimaryButton("Resumir", onClick = onSummarize)
                 }
             }
@@ -291,7 +286,13 @@ private fun SummaryTab(d: Detail, onCite: (UInt) -> Unit, onSummarize: () -> Uni
             if (s.actionItems.isNotEmpty()) item { Actions(d, s, cites, onCite) }
             for ((title, list) in listOf("Decisiones" to s.decisions, "Puntos clave" to s.keyPoints)) {
                 if (list.isNotEmpty()) item {
-                    Group(title, list.map { i -> { Column(Modifier.padding(12.dp)) { Item(i, cites, onCite) } } })
+                    Group(title, list.map { i ->
+                        {
+                            val first = i.citations.firstOrNull { it in cites }
+                            val open = if (first == null) Modifier else Modifier.clickable(onClickLabel = "Ir a la frase") { onCite(first) }
+                            Column(Modifier.fillMaxWidth().then(open).padding(12.dp)) { Item(i, cites, onCite) }
+                        }
+                    })
                 }
             }
         }
@@ -301,14 +302,17 @@ private fun SummaryTab(d: Detail, onCite: (UInt) -> Unit, onSummarize: () -> Uni
 
 @Composable
 private fun Actions(d: Detail, s: Summary, cites: Map<UInt, Int>, onCite: (UInt) -> Unit) {
-    Group("Elementos de acción", s.actionItems.mapIndexed { i, a ->
+    Group("Tareas", s.actionItems.mapIndexed { i, a ->
         {
             val done = i.toUInt() in d.done
-            Row(Modifier.padding(end = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(done, { checked ->
+            Row(
+                Modifier.toggleable(done, role = Role.Checkbox) { checked ->
                     val next = if (checked) d.done + i.toUInt() else d.done - i.toUInt()
                     Hub.run { Hub.lira.setDone(d.recording.id, next) }
-                })
+                }.padding(12.dp),
+                Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+            ) {
+                Checkbox(done, null)
                 Column(Modifier.weight(1f)) { Item(a, cites, onCite, done) }
             }
         }
@@ -375,9 +379,9 @@ private fun TextTab(d: Detail, player: Player, state: LazyListState, cited: UInt
     if (d.phrases.isEmpty()) {
         Box(Modifier.padding(horizontal = 16.dp)) {
             when (d.recording.state) {
-                RecordingState.Transcribing -> EmptyState("Transcribiendo…", "Puedes salir de la app: sigue en segundo plano.")
-                is RecordingState.TranscriptionFailed -> EmptyState("Sin transcripción", "El audio está guardado: puedes reintentarlo.")
-                else -> EmptyState("No se detectó voz", "El audio está guardado y se puede reproducir.")
+                RecordingState.Transcribing -> EmptyState("Transcribiendo…", "Puedes salir de la app.")
+                is RecordingState.TranscriptionFailed -> EmptyState("Sin transcripción", "El audio está guardado.")
+                else -> EmptyState("No se detectó voz", "El audio está guardado.")
             }
         }
         return

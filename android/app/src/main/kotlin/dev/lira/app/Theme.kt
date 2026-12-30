@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import uniffi.lira_mobile.RecordingState
@@ -59,7 +60,6 @@ val Secondary = Color(0xFF5F5F68)
 val Tertiary = Color(0xFF76767E)
 val Accent = Color(0xFF0B63D6)
 val AccentSoft = Color(0xFFE8F0FC)
-val Success = Color(0xFF1E7F45)
 val Warning = Color(0xFFA25C00)
 val WarningSoft = Color(0xFFFDF3E6)
 val WarningEdge = Color(0xFFF1D6AE)
@@ -84,7 +84,7 @@ fun LiraTheme(content: @Composable () -> Unit) {
             titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold),
             bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp),
             bodyMedium = TextStyle(fontSize = 15.sp, lineHeight = 22.sp),
-            bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
+            bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontFeatureSettings = "tnum"),
             labelLarge = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium),
         ),
         shapes = Shapes(
@@ -114,11 +114,33 @@ fun SecondaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolea
 fun IconAction(icon: ImageVector, label: String, tint: Color = Secondary, onClick: () -> Unit) =
     IconButton(onClick) { Icon(icon, label, tint = tint) }
 
+/** Cabecera de todas las pantallas. `below` es la línea bajo el título; `action`, el botón de la derecha. */
+@Composable
+fun TopBar(
+    title: String, onBack: (() -> Unit)? = null,
+    below: (@Composable () -> Unit)? = null, action: @Composable () -> Unit = {},
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = if (onBack == null) 16.dp else 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (onBack != null) IconAction(Icons.Back, "Volver", onClick = onBack)
+        Column(Modifier.weight(1f)) {
+            Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
+            below?.invoke()
+        }
+        action()
+    }
+}
+
 /** Lista agrupada: título encima y caja blanca con línea fina entre filas. */
 @Composable
 fun Group(title: String?, rows: List<@Composable () -> Unit>) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (title != null) Caption(title, Modifier.padding(horizontal = 4.dp))
+        if (title != null) Text(
+            title, Modifier.padding(horizontal = 4.dp), color = Secondary, fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.bodySmall,
+        )
         Column(Modifier.fillMaxWidth().clip(Container).background(Surface).border(1.dp, Hairline, Container)) {
             rows.forEachIndexed { i, row ->
                 if (i > 0) HorizontalDivider(color = Hairline)
@@ -156,7 +178,7 @@ fun Banner(text: String, action: String?, onClick: () -> Unit = {}) {
     }
 }
 
-/** Todo estado lleva un punto de color y una palabra. */
+/** Punto de color y palabra. Solo para lo que está en curso o hay que atender. */
 @Composable
 fun Status(color: Color, text: String, pulse: Boolean = false) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -173,7 +195,7 @@ fun Status(color: Color, text: String, pulse: Boolean = false) {
 }
 
 @Composable
-fun StateLabel(state: RecordingState, progress: Progress?, hasSummary: Boolean) = when (state) {
+fun StateLabel(state: RecordingState, progress: Progress?) = when (state) {
     RecordingState.Recording -> Status(Danger, "Grabando", pulse = true)
     RecordingState.Paused -> Status(Warning, "En pausa")
     RecordingState.Transcribing -> Status(
@@ -182,9 +204,9 @@ fun StateLabel(state: RecordingState, progress: Progress?, hasSummary: Boolean) 
         pulse = true,
     )
     RecordingState.Summarizing -> Status(Accent, "Resumiendo…", pulse = true)
-    RecordingState.Ready -> if (hasSummary) Status(Success, "Resumida") else Status(Tertiary, "Transcrita")
+    RecordingState.Ready -> {}
     is RecordingState.TranscriptionFailed -> Status(Danger, "Sin transcribir")
-    is RecordingState.SummaryFailed -> Status(Danger, "Error al resumir")
+    is RecordingState.SummaryFailed -> Status(Danger, "Sin resumir")
 }
 
 /** Iconos de trazo en un viewBox de 24. */
