@@ -48,14 +48,16 @@ Grabar sin bot no avisa a los demás participantes. En muchos lugares hay que in
 
 `android/` es una versión para usar el teléfono como **grabadora** (Android 10 o posterior, arm64). Graba una sola pista en segundo plano, con notas y texto en vivo opcional; al detener transcribe en el teléfono con TinyASR (38 MB, se descarga una vez). El resumen se pide con un botón a OpenAI, Anthropic o Bedrock (con API key y región). No separa hablantes ni sincroniza con el Mac. Las claves se cifran con Android Keystore.
 
-Necesitas el SDK de Android (plataforma 37.2 y NDK 28.2.13676358), JDK 21 y las herramientas de Rust para Android:
+Para instalarla, descarga `Lira-<versión>.apk` de [Releases](../../releases) en el teléfono, ábrelo y permite instalar apps de esa fuente.
+
+Para compilarla, necesitas el SDK de Android (plataforma 37.2 y NDK 28.2.13676358), JDK 21 y las herramientas de Rust para Android:
 
 ```sh
 rustup target add aarch64-linux-android && cargo install cargo-ndk
 cd android && ANDROID_HOME=<ruta del SDK> ./gradlew installDebug
 ```
 
-Todavía no hay APK de release: el que sale está firmado para depuración.
+`./gradlew assembleRelease` firma con la clave de `~/.android-keys/lira.properties` (`storeFile`, `storePassword`, `keyAlias` y `keyPassword`); sin ella el APK sale sin firmar. Android no instala una compilación de depuración encima de una de release, ni al revés: hay que desinstalar antes, y eso borra las grabaciones.
 
 ## Compilar desde el código
 

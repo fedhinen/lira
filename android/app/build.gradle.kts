@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -8,6 +10,10 @@ val rustLibs: File = layout.buildDirectory.dir("rust/jniLibs").get().asFile
 val rustKotlin: File = layout.buildDirectory.dir("rust/kotlin").get().asFile
 // La misma versión que el escritorio.
 val liraVersion = Regex("(?m)^version = \"(.+)\"").find(repo.resolve("Cargo.toml").readText())!!.groupValues[1]
+
+// Clave de release, fuera del repositorio. Sin ella el APK de release sale sin firmar.
+val releaseKey = File(System.getProperty("user.home"), ".android-keys/lira.properties").takeIf { it.exists() }
+    ?.let { f -> Properties().apply { f.inputStream().use(::load) } }
 
 android {
     namespace = "dev.lira.app"
@@ -20,6 +26,15 @@ android {
         versionName = liraVersion
         versionCode = liraVersion.split(".").fold(0) { n, p -> n * 100 + p.toInt() }
         ndk { abiFilters += "arm64-v8a" }
+    }
+    if (releaseKey != null) {
+        val release = signingConfigs.create("release") {
+            storeFile = File(releaseKey.getProperty("storeFile"))
+            storePassword = releaseKey.getProperty("storePassword")
+            keyAlias = releaseKey.getProperty("keyAlias")
+            keyPassword = releaseKey.getProperty("keyPassword")
+        }
+        buildTypes.getByName("release") { signingConfig = release }
     }
     buildFeatures { compose = true }
     sourceSets.getByName("main") {
