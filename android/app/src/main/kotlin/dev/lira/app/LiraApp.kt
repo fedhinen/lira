@@ -90,7 +90,7 @@ object Hub : LiraListener {
             try {
                 withContext(Dispatchers.IO) { lira.downloadModels() }
             } catch (e: Exception) {
-                message = "No se pudo descargar el modelo: ${e.message}"
+                message = e.message?.replaceFirstChar { it.uppercase() }
             }
             downloading = false
             progress.remove("")

@@ -138,7 +138,13 @@ pub fn ensure_model(
         let mut resp = agent
             .get(f.url)
             .call()
-            .map_err(|e| Error::Download(format!("{}: {e}", f.url)))?;
+            .map_err(|e| {
+                eprintln!("descarga de {}: {e}", f.url);
+                Error::Download(match e {
+                    ureq::Error::StatusCode(c) => format!("el servidor respondió {c}"),
+                    _ => "revisa tu conexión a internet".into(),
+                })
+            })?;
         let total = resp.body().content_length();
         let reader = resp.body_mut().as_reader();
         fetch(reader, &dest, f.sha256, |n| progress(f.name, n, total))?;

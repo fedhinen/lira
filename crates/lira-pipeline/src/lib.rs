@@ -139,7 +139,7 @@ pub enum Error {
     Wav(#[from] hound::Error),
     #[error("{0}")]
     Audio(String),
-    #[error("descarga: {0}")]
+    #[error("no se pudo descargar el modelo: {0}")]
     Download(String),
     #[cfg(feature = "desktop")]
     #[error("onnx: {0}")]
