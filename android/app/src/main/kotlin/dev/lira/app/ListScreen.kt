@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -19,6 +20,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,7 +68,6 @@ fun ListScreen(onOpen: (String) -> Unit, onSettings: () -> Unit) {
             Modifier.weight(1f).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            if (!Hub.modelsReady) item { ModelBanner() }
             val list = recordings
             if (list != null && list.isEmpty()) item {
                 if (query.isBlank()) EmptyState("Aún no hay grabaciones", "Pulsa el botón rojo para empezar.")
@@ -92,19 +93,29 @@ private fun RecordButton(onClick: () -> Unit) {
     ) { Icon(Icons.Mic, null, tint = Color.White) }
 }
 
+/** Primera ejecución: descargar el modelo o dejarlo para después. */
 @Composable
-private fun ModelBanner() {
-    if (Hub.downloading) {
-        val p = Hub.progress[""]
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Status(Accent, "Descargando el modelo de transcripción…", pulse = true)
-            LinearProgressIndicator({ p?.fraction ?: 0f }, Modifier.fillMaxWidth())
+fun SetupScreen(onSkip: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        TopBar("Prepara la transcripción")
+        Column(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
+            Text(
+                "Lira transcribe en tu teléfono con un modelo de 38\u00A0MB. Se descarga una vez y funciona sin conexión.",
+                Modifier.padding(bottom = 16.dp), style = MaterialTheme.typography.bodyLarge,
+            )
+            // El avance ocupa el sitio del botón: nada se mueve.
+            Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) {
+                if (Hub.downloading) {
+                    LinearProgressIndicator(
+                        { Hub.progress[""]?.fraction ?: 0f },
+                        Modifier.fillMaxWidth().semantics { contentDescription = "Descargando el modelo" },
+                    )
+                } else {
+                    PrimaryButton("Descargar", Modifier.fillMaxWidth(), onClick = Hub::downloadModels)
+                }
+            }
+            TextButton(onSkip, Modifier.fillMaxWidth()) { Text("Ahora no") }
         }
-    } else {
-        Banner(
-            "Para transcribir hace falta descargar el modelo una vez (38 MB). Después funciona sin conexión.",
-            "Descargar", Hub::downloadModels,
-        )
     }
 }
 

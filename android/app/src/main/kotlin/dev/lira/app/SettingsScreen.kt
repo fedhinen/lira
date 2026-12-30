@@ -73,8 +73,21 @@ fun SettingsScreen(onBack: () -> Unit) {
                     }
                     Switch(live, null)
                 }
+                ModelRow()
             }
             Caption("El audio no sale de tu teléfono. Al resumir, la transcripción y tus notas se envían a ${providerName(provider)}.")
+        }
+    }
+}
+
+@Composable
+private fun ModelRow() {
+    Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Modelo de transcripción", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+        when {
+            Hub.modelsReady -> Caption("Descargado")
+            Hub.downloading -> Caption("Descargando… ${((Hub.progress[""]?.fraction ?: 0f) * 100).toInt()} %")
+            else -> SecondaryButton("Descargar (38 MB)", onClick = Hub::downloadModels)
         }
     }
 }

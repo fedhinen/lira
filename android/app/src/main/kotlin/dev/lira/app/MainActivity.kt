@@ -58,6 +58,7 @@ private fun App() {
     /** Vacía (lista), `SETTINGS` o el id de una grabación. */
     var route by rememberSaveable { mutableStateOf(HOME) }
     var shown by rememberSaveable { mutableStateOf<String?>(null) }
+    var skipped by remember { mutableStateOf(Hub.lira.setting("setup") != null) }
     val recording = Hub.recording
     // Al empezar se abre la pantalla de grabar; al detener, la grabación recién hecha.
     LaunchedEffect(recording) {
@@ -77,6 +78,10 @@ private fun App() {
     Box(Modifier.fillMaxSize().background(Ground).safeDrawingPadding()) {
         when {
             recording != null -> RecordingScreen(recording)
+            !Hub.modelsReady && !skipped -> SetupScreen {
+                skipped = true
+                Hub.run { Hub.lira.setSetting("setup", "skipped") }
+            }
             route == HOME -> ListScreen(onOpen = { route = it }, onSettings = { route = SETTINGS })
             else -> {
                 BackHandler { route = HOME }

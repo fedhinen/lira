@@ -570,13 +570,15 @@ impl Lira {
 
     /// Descarga los modelos que falten. Bloquea: llamar fuera del hilo principal.
     pub fn download_models(&self) -> Result<()> {
-        for m in MODELS {
+        for (i, m) in MODELS.into_iter().enumerate() {
             ensure_model(m, |_, done, total| {
                 if let Some(t) = total.filter(|&t| t > 0) {
                     let label = stage_label(ProgressStage::Download).into();
+                    // Un solo avance para todos los archivos.
+                    let fraction = (i as f32 + done as f32 / t as f32) / MODELS.len() as f32;
                     self.shared
                         .listener
-                        .progress(String::new(), label, done as f32 / t as f32);
+                        .progress(String::new(), label, fraction);
                 }
             })
             .map_err(|e| LiraError::Failed(e.to_string()))?;
