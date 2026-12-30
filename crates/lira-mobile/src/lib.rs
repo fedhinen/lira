@@ -28,7 +28,11 @@ const LIVE_QUEUE: usize = 600;
 /// El prompt es el de las reuniones; esto lo ajusta a una grabadora.
 const CONTEXT: &str = "This is a voice recording made with a phone: it may be a personal memo, a class, an \
 interview or a meeting. Speakers are not separated: every line is labelled \"Voz\", so do not \
-use that label as a name or an owner.";
+use that label as a name or an owner.
+Keep `summary` to two or three sentences and put the detail in `key_points`: fill it for any \
+recording longer than a couple of sentences, even if only one person talks. `action_items` also \
+covers what the speaker says they will do, have to do or want to remember. `decisions` also covers \
+the conclusions they reach. Never invent items: leave out what the recording does not say.";
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 #[uniffi(flat_error)]
