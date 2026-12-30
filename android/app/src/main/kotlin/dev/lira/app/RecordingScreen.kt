@@ -2,7 +2,6 @@ package dev.lira.app
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,13 +12,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +40,7 @@ fun RecordingScreen(id: String) {
         value = withContext(Dispatchers.IO) { runCatching { Hub.lira.detail(id).notes }.getOrDefault(value) }
     }
     var draft by rememberSaveable { mutableStateOf("") }
+    var tab by rememberSaveable { mutableStateOf("live") }
     var draftAt by rememberSaveable { mutableFloatStateOf(0f) }
     // La nota lleva el momento en que se empezó a escribir.
     val save = {
@@ -59,30 +57,9 @@ fun RecordingScreen(id: String) {
             Text(clock(Hub.elapsed.toDouble()), fontSize = 48.sp, style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum", lineHeight = 56.sp))
             Level()
         }
-        LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
-            state = rememberLazyListState().also { state ->
-                LaunchedEffect(Hub.liveLines.size, notes.size) {
-                    state.scrollToItem(Int.MAX_VALUE)
-                }
-            },
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            itemsIndexed(notes) { _, n ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Caption(clock(n.at), color = Tertiary)
-                    Text(n.text, style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-            if (Hub.liveOn) item {
-                Column(Modifier.fillMaxWidth().clip(Container).background(Surface).border(1.dp, Hairline, Container).padding(12.dp), Arrangement.spacedBy(6.dp)) {
-                    Caption("Texto en vivo (vista previa)")
-                    Hub.liveLines.takeLast(LIVE_LINES).forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                    if (Hub.livePartial.isNotEmpty()) Text(Hub.livePartial, color = Tertiary, style = MaterialTheme.typography.bodyMedium)
-                    val waiting = if (Hub.liveLines.isEmpty() && Hub.livePartial.isEmpty()) "Escuchando…" else null
-                    (Hub.liveStatus ?: waiting)?.let { Caption(it) }
-                }
-            }
+        if (Hub.liveOn) Segmented(listOf("live" to "En vivo", "notes" to if (notes.isEmpty()) "Notas" else "Notas (${notes.size})"), tab) { tab = it }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (Hub.liveOn && tab == "live") LiveTab() else NotesTab(notes)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
@@ -105,8 +82,32 @@ fun RecordingScreen(id: String) {
     }
 }
 
-/** El texto completo llega al detener; en vivo basta con lo último. */
-private const val LIVE_LINES = 30
+// Las dos listas van al revés: se quedan en lo último sin mover a quien subió a leer.
+@Composable
+private fun LiveTab() {
+    val lines = Hub.liveLines
+    val style = MaterialTheme.typography.bodyLarge
+    LazyColumn(Modifier.fillMaxSize(), reverseLayout = true, verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Top)) {
+        item(key = "partial") {
+            val waiting = if (lines.isEmpty() && Hub.livePartial.isEmpty()) "Escuchando…" else ""
+            Text(Hub.liveStatus ?: Hub.livePartial.ifEmpty { waiting }, color = Tertiary, style = style)
+        }
+        items(lines.size, key = { lines.size - 1 - it }) { Text(lines[lines.size - 1 - it], style = style) }
+    }
+}
+
+@Composable
+private fun NotesTab(notes: List<Note>) {
+    if (notes.isEmpty()) Caption("Aún no hay notas.")
+    LazyColumn(Modifier.fillMaxSize(), reverseLayout = true, verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Top)) {
+        items(notes.asReversed()) { n ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Caption(clock(n.at), Modifier.padding(top = 3.dp), Tertiary)
+                Text(n.text, style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+    }
+}
 
 @Composable
 private fun Level() {
