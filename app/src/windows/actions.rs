@@ -1,10 +1,10 @@
 //! Acciones sobre una reunión: el menú ⋯ (vista y historial), los atajos y el banner.
-use super::dialogs::{ConfirmDelete, RegenerateDialog, RenameSpeakers};
+use super::dialogs::{ConfirmDelete, RegenerateDialog, RenameSpeakers, RetranscribeDialog};
 use super::meeting_view::meeting_subtitle;
 use super::with_main;
 use crate::components::ToastKind;
 use crate::orchestrator::Orchestrator;
-use crate::{DeleteMeeting, ExportMeeting, RegenerateSummary};
+use crate::{DeleteMeeting, ExportMeeting, RegenerateSummary, Retranscribe};
 use gpui::{App, AppContext, ClipboardItem, Context, SharedString, Window};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use lira_core::{MeetingId, MeetingState, Stage};
@@ -55,7 +55,7 @@ pub fn retry(id: MeetingId, stage: Stage, cx: &mut App) {
     Orchestrator::global(cx).update(cx, |o, cx| o.retry(id, stage, cx));
 }
 
-/// Regenerar solo tiene sentido con transcripción y sin otro trabajo en curso.
+/// Re-resumir solo tiene sentido con transcripción y sin otro trabajo en curso.
 pub fn can_regenerate(id: MeetingId, cx: &App) -> bool {
     let store = &Orchestrator::global(cx).read(cx).core.store;
     let state_ok = store.meeting(id).is_ok_and(|m| {
@@ -77,6 +77,24 @@ pub fn open_regenerate(id: MeetingId, cx: &mut App) {
     }
     with_main(cx, move |mw, window, cx| {
         let v = cx.new(|cx| RegenerateDialog::new(id, window, cx));
+        mw.open_dialog(v.into(), cx);
+    });
+}
+
+/// Retranscribir necesita el audio y que no haya otro trabajo en curso.
+pub fn can_retranscribe(id: MeetingId, cx: &App) -> bool {
+    let core = &Orchestrator::global(cx).read(cx).core;
+    core.has_audio(id)
+        && (core.store.meeting(id))
+            .is_ok_and(|m| matches!(m.state, MeetingState::Ready | MeetingState::Error { .. }))
+}
+
+pub fn open_retranscribe(id: MeetingId, cx: &mut App) {
+    if !can_retranscribe(id, cx) {
+        return;
+    }
+    with_main(cx, move |mw, _, cx| {
+        let v = cx.new(|cx| RetranscribeDialog::new(id, cx));
         mw.open_dialog(v.into(), cx);
     });
 }
@@ -122,17 +140,33 @@ pub fn meeting_menu(
     let versions = o.core.store.summaries(id).unwrap_or_default();
     let busy = matches!(
         m.state,
-        MeetingState::Recording | MeetingState::Paused | MeetingState::Processing | MeetingState::Summarizing
+        MeetingState::Recording
+            | MeetingState::Paused
+            | MeetingState::Processing
+            | MeetingState::Summarizing
+            | MeetingState::Retranscribing
     );
     let regen = can_regenerate(id, cx);
+    let retranscribe = can_retranscribe(id, cx);
     let item = |label: &'static str, f: fn(MeetingId, &mut App)| {
         PopupMenuItem::new(label).on_click(move |_, _, cx| f(id, cx))
     };
-    let mut menu = menu.item(
-        item("Regenerar resumen…", open_regenerate)
-            .action(Box::new(RegenerateSummary))
-            .disabled(!regen),
-    );
+    let label = if has_audio || busy {
+        "Retranscribir…"
+    } else {
+        "Retranscribir… (el audio ya se borró)"
+    };
+    let mut menu = menu
+        .item(
+            item(label, open_retranscribe)
+                .action(Box::new(Retranscribe))
+                .disabled(!retranscribe),
+        )
+        .item(
+            item("Re-resumir…", open_regenerate)
+                .action(Box::new(RegenerateSummary))
+                .disabled(!regen),
+        );
     if versions.len() > 1 {
         menu = menu.submenu("Versiones del resumen", window, cx, move |mut sub, _, _| {
             for (i, v) in versions.iter().enumerate() {

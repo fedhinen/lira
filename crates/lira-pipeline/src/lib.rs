@@ -4,6 +4,8 @@ pub mod asr;
 pub mod assign;
 mod cloud;
 pub mod diarize;
+pub mod echo;
+pub mod live;
 pub mod merge;
 pub mod models;
 pub mod resample;
@@ -19,6 +21,7 @@ use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::mpsc::Sender;
 use vad::{Vad, VadSegment};
 
@@ -30,8 +33,24 @@ pub enum Engine {
     Parakeet,
     #[default]
     Whisper,
+    TinyAsr,
     Cloud(Cloud),
 }
+
+impl Engine {
+    /// Valor del ajuste `engine` y de la opción `--engine`.
+    pub fn from_id(id: &str) -> Option<Self> {
+        match id {
+            "parakeet" => Some(Self::Parakeet),
+            "whisper" => Some(Self::Whisper),
+            TINYASR => Some(Self::TinyAsr),
+            id => Cloud::from_id(id).map(Self::Cloud),
+        }
+    }
+}
+
+/// Id de `Engine::TinyAsr`: el único motor de las grabaciones en realtime.
+pub const TINYASR: &str = "tinyasr";
 
 /// Proveedor de transcripción por API: el audio sale del equipo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,7 +88,7 @@ impl Cloud {
 #[derive(Debug, Clone, Default)]
 pub struct PipelineConfig {
     pub engine: Engine,
-    /// Whisper y las API: `Some("es" | "en")` o `None` para autodetectar.
+    /// Whisper, TinyASR y las API: `Some("es" | "en")` o `None` para autodetectar.
     pub language: Option<String>,
     /// Diarización con `ExecutionMode::CoreMlFast` (ventana de 2 s) en vez de `CoreMl`.
     pub fast_diarization: bool,
@@ -139,6 +158,12 @@ pub fn run(
         Engine::Parakeet => ensure_model(ModelId::ParakeetTdtV3, download)?,
         Engine::Whisper => ensure_model(ModelId::WhisperLargeV3Turbo, download)?
             .join(ModelId::WhisperLargeV3Turbo.main_file()),
+        Engine::TinyAsr => {
+            if config.language.is_none() {
+                ensure_model(ModelId::TinyLid, download)?;
+            }
+            ensure_model(ModelId::TinyAsr, download)?
+        }
         Engine::Cloud(_) => unreachable!("se desvía al empezar"),
     };
     let diar_mode = if config.fast_diarization {
@@ -148,7 +173,7 @@ pub fn run(
     };
     send(ProgressStage::Download, None, 0.0);
     let diar_models = diarize::ensure_models(diar_mode)?;
-    let env = ort::init().build()?;
+    let env = ort_env()?;
 
     let mut vad = Vad::new(&vad_model, &env)?;
     let mut tracks = Vec::new();
@@ -177,14 +202,23 @@ pub fn run(
     let mut engine = load_engine(config, &asr_model, &env)?;
     let mut by_track = Vec::new();
     for (src, tmp, segs) in &tracks {
-        // Whisper rinde con tramos de hasta 25 s; Parakeet va bien con los trozos del VAD.
+        // Whisper y TinyASR rinden con tramos de hasta 25 s; Parakeet va bien con los trozos del VAD.
         let grouped;
-        let segs = if config.engine == Engine::Whisper {
+        let segs = if matches!(config.engine, Engine::Whisper | Engine::TinyAsr) {
             grouped = vad::group(segs, 25.0, 3.0);
             &grouped
         } else {
             segs
         };
+        let mut speech = Vec::new();
+        for seg in segs.iter() {
+            if speech.len() >= 30 * SAMPLE_RATE as usize {
+                break;
+            }
+            speech.extend(tmp.read(seg)?);
+        }
+        engine.start_track(&speech);
+        drop(speech);
         let mut out = Vec::new();
         for (i, seg) in segs.iter().enumerate() {
             let samples = tmp.read(seg)?;
@@ -234,6 +268,17 @@ fn download_fraction(done: u64, total: Option<u64>) -> Option<f32> {
     total.filter(|&t| t > 0).map(|t| done as f32 / t as f32)
 }
 
+/// `ort` solo deja crear un entorno en toda la vida del proceso, así que se comparte
+/// entre reuniones.
+fn ort_env() -> Result<ort::environment::Environment> {
+    static ENV: Mutex<Option<ort::environment::Environment>> = Mutex::new(None);
+    let mut env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    if env.is_none() {
+        *env = Some(ort::init().build()?);
+    }
+    Ok(env.clone().expect("se acaba de crear"))
+}
+
 fn load_engine(
     config: &PipelineConfig,
     model: &Path,
@@ -241,6 +286,10 @@ fn load_engine(
 ) -> Result<Box<dyn AsrEngine>> {
     Ok(match config.engine {
         Engine::Parakeet => Box::new(asr::parakeet::Parakeet::new(model, env)?),
+        Engine::TinyAsr => Box::new(asr::tinyasr::TinyAsr::new(
+            asr::tinyasr::load(config.language.is_none(), 4, |_, _, _| {})?,
+            config.language.clone(),
+        )),
         #[cfg(feature = "whisper")]
         Engine::Whisper => Box::new(asr::whisper::Whisper::new(model, config.language.clone())?),
         #[cfg(not(feature = "whisper"))]
@@ -347,6 +396,12 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_second_run_gets_the_onnx_environment() {
+        drop(ort_env().unwrap());
+        ort_env().unwrap();
+    }
 
     #[test]
     fn sentences_move_to_meeting_axis() {

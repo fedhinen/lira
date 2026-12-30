@@ -6,6 +6,53 @@ use std::path::Path;
 
 const CHUNK: usize = 1024;
 
+/// Remuestreador por bloques a 16 kHz, sin desfase: la muestra i ↔ t = i / 16000.
+pub struct Downsampler {
+    rs: Fft<f32>,
+    pending: Vec<f32>,
+    outbuf: Vec<f32>,
+    /// El resampler retrasa la salida estas muestras: se descartan al principio.
+    skip: usize,
+}
+
+impl Downsampler {
+    pub fn new(rate_in: usize) -> Result<Self> {
+        let rs = Fft::<f32>::new(rate_in, SAMPLE_RATE as usize, CHUNK, 1, FixedSync::Input)
+            .map_err(err)?;
+        Ok(Self {
+            pending: Vec::new(),
+            outbuf: vec![0f32; rs.output_frames_max()],
+            skip: rs.output_delay(),
+            rs,
+        })
+    }
+
+    /// Añade a `out` lo que salga; lo que no completa un bloque espera a la siguiente llamada.
+    pub fn push(&mut self, samples: &[f32], out: &mut Vec<f32>) -> Result<()> {
+        self.pending.extend_from_slice(samples);
+        let full = self.pending.len() / CHUNK * CHUNK;
+        for chunk in self.pending[..full].chunks_exact(CHUNK) {
+            let input = InterleavedSlice::new(chunk, 1, CHUNK).map_err(err)?;
+            let frames = self.outbuf.len();
+            let mut output =
+                InterleavedSlice::new_mut(&mut self.outbuf[..], 1, frames).map_err(err)?;
+            let (_, produced) = self
+                .rs
+                .process_into_buffer(&input, &mut output, None)
+                .map_err(err)?;
+            let drop_n = self.skip.min(produced);
+            self.skip -= drop_n;
+            out.extend_from_slice(&self.outbuf[drop_n..produced]);
+        }
+        self.pending.drain(..full);
+        Ok(())
+    }
+}
+
+fn err(e: impl std::fmt::Display) -> Error {
+    Error::Audio(format!("rubato: {e}"))
+}
+
 /// Devuelve la pista entera a 16 kHz. `progress` recibe la fracción leída (0..=1).
 pub fn resample_to_16k(wav_path: &Path, mut progress: impl FnMut(f32)) -> Result<Vec<f32>> {
     let mut reader = hound::WavReader::open(wav_path)?;
@@ -20,47 +67,26 @@ pub fn resample_to_16k(wav_path: &Path, mut progress: impl FnMut(f32)) -> Result
     let rate_in = spec.sample_rate as usize;
     let total_out = (total_in * SAMPLE_RATE as usize).div_ceil(rate_in);
 
-    let map = |e: &dyn std::fmt::Display| Error::Audio(format!("rubato: {e}"));
-    let mut rs = Fft::<f32>::new(rate_in, SAMPLE_RATE as usize, CHUNK, 1, FixedSync::Input)
-        .map_err(|e| map(&e))?;
-    // El resampler retrasa la salida `delay` muestras: se descartan al principio
-    // y se empuja silencio al final para recuperarlas, así la muestra i ↔ t = i / 16000.
-    let mut skip = rs.output_delay();
-    let mut out = Vec::with_capacity(total_out);
-    let mut inbuf = vec![0f32; CHUNK];
-    let mut outbuf = vec![0f32; rs.output_frames_max()];
+    let mut rs = Downsampler::new(rate_in)?;
+    // Con hueco para el último bloque: sin él, el vector se duplicaría al final.
+    let mut out = Vec::with_capacity(total_out + rs.outbuf.len());
+    let mut inbuf = Vec::with_capacity(CHUNK);
     let mut samples = reader.samples::<f32>();
     let mut read = 0usize;
-
     while out.len() < total_out {
-        let mut n = 0;
-        for s in inbuf.iter_mut() {
-            match samples.next() {
-                Some(v) => {
-                    *s = v?;
-                    n += 1;
-                }
-                None => break,
-            }
+        inbuf.clear();
+        for s in samples.by_ref().take(CHUNK) {
+            inbuf.push(s?);
         }
-        inbuf[n..].fill(0.0);
-        read += n;
-
-        let input = InterleavedSlice::new(&inbuf[..], 1, CHUNK).map_err(|e| map(&e))?;
-        let mut output = InterleavedSlice::new_mut(&mut outbuf[..], 1, rs.output_frames_max())
-            .map_err(|e| map(&e))?;
-        let (_, produced) = rs
-            .process_into_buffer(&input, &mut output, None)
-            .map_err(|e| map(&e))?;
-
-        let drop_n = skip.min(produced);
-        skip -= drop_n;
-        let take = (produced - drop_n).min(total_out - out.len());
-        out.extend_from_slice(&outbuf[drop_n..drop_n + take]);
+        read += inbuf.len();
+        // Silencio al final para recuperar lo que retrasa el resampler.
+        inbuf.resize(CHUNK, 0.0);
+        rs.push(&inbuf, &mut out)?;
         if total_in > 0 {
             progress(read as f32 / total_in as f32);
         }
     }
+    out.truncate(total_out);
     Ok(out)
 }
 

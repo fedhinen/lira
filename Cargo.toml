@@ -20,3 +20,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v7", "serde"] }
 dirs = "6"
+
+# Sin optimizar, TinyASR no llega a tiempo real con `cargo run`.
+[profile.dev.package.tinyasr]
+opt-level = 3

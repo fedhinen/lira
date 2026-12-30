@@ -13,6 +13,7 @@ actions!(
     lira,
     [
         NewRecording,
+        NewRealtimeRecording,
         TogglePause,
         Search,
         OpenSettings,
@@ -22,6 +23,7 @@ actions!(
         ShowTranscript,
         ExportMeeting,
         RegenerateSummary,
+        Retranscribe,
         DeleteMeeting,
         Quit
     ]
@@ -93,6 +95,7 @@ fn main() {
 fn bind_actions(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("cmd-n", NewRecording, None),
+        KeyBinding::new("cmd-shift-n", NewRealtimeRecording, None),
         KeyBinding::new("cmd-shift-p", TogglePause, None),
         KeyBinding::new("cmd-k", Search, None),
         KeyBinding::new("cmd-f", Search, None),
@@ -106,11 +109,13 @@ fn bind_actions(cx: &mut App) {
         // En un campo de texto gana su propio ⌘⌫ (borrar hasta el inicio de línea).
         KeyBinding::new("cmd-backspace", DeleteMeeting, None),
     ]);
-    cx.on_action(|_: &NewRecording, cx| {
+    fn record(realtime: bool, cx: &mut App) {
         if Orchestrator::global(cx).read(cx).recording().is_none() {
-            windows::start_recording(cx);
+            windows::start_recording(realtime, cx);
         }
-    });
+    }
+    cx.on_action(|_: &NewRecording, cx| record(false, cx));
+    cx.on_action(|_: &NewRealtimeRecording, cx| record(true, cx));
     cx.on_action(|_: &TogglePause, cx| windows::toggle_pause(cx));
     cx.on_action(|_: &Search, cx| with_main(cx, |mw, w, cx| mw.focus_search(w, cx)));
     cx.on_action(|_: &OpenSettings, cx| with_main(cx, |mw, w, cx| mw.show_settings(w, cx)));
@@ -132,13 +137,15 @@ fn bind_actions(cx: &mut App) {
             })
         }
     }
-    let (e, r, d) = (
+    let (e, r, t, d) = (
         on_meeting(actions::export),
         on_meeting(actions::open_regenerate),
+        on_meeting(actions::open_retranscribe),
         on_meeting(actions::open_delete),
     );
     cx.on_action(move |_: &ExportMeeting, cx| e(cx));
     cx.on_action(move |_: &RegenerateSummary, cx| r(cx));
+    cx.on_action(move |_: &Retranscribe, cx| t(cx));
     cx.on_action(move |_: &DeleteMeeting, cx| d(cx));
     cx.set_menus([
         Menu::new("Lira").items([
@@ -148,11 +155,13 @@ fn bind_actions(cx: &mut App) {
         ]),
         Menu::new("Grabación").items([
             MenuItem::action("Nueva grabación", NewRecording),
+            MenuItem::action("Grabar en realtime", NewRealtimeRecording),
             MenuItem::action("Pausar o reanudar", TogglePause),
         ]),
         Menu::new("Reunión").items([
             MenuItem::action("Exportar…", ExportMeeting),
-            MenuItem::action("Regenerar resumen…", RegenerateSummary),
+            MenuItem::action("Retranscribir…", Retranscribe),
+            MenuItem::action("Re-resumir…", RegenerateSummary),
             MenuItem::separator(),
             MenuItem::action("Eliminar…", DeleteMeeting),
         ]),

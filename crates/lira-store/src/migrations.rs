@@ -105,7 +105,10 @@ CREATE TRIGGER summary_ai AFTER INSERT ON summary BEGIN
         (SELECT group_concat(value, char(10)) FROM json_tree(new.json) WHERE type = 'text'), '')
     WHERE rowid = (SELECT rowid FROM meeting WHERE id = new.meeting_id);
 END;
-"#];
+"#, "
+-- Motor propio de la reunión (realtime); nulo = el de Ajustes.
+ALTER TABLE meeting ADD COLUMN engine TEXT;
+"];
 
 pub fn run(conn: &mut Connection) -> rusqlite::Result<()> {
     let current: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
@@ -122,7 +125,7 @@ pub fn run(conn: &mut Connection) -> rusqlite::Result<()> {
 mod tests {
     use super::*;
 
-    /// Una base creada con la migración 1 conserva y reindexa sus datos al pasar a la 2.
+    /// Una base creada con la migración 1 conserva y reindexa sus datos al actualizarse.
     #[test]
     fn v1_to_v2_reindexes() {
         let mut conn = Connection::open_in_memory().unwrap();
@@ -143,5 +146,8 @@ mod tests {
         assert_eq!(count("revision"), 1);
         assert_eq!(count("acordado"), 1);
         assert_eq!(count("summary"), 0);
+        let engine: Option<String> =
+            conn.query_row("SELECT engine FROM meeting", [], |r| r.get(0)).unwrap();
+        assert_eq!(engine, None);
     }
 }

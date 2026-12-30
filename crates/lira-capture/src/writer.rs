@@ -162,28 +162,16 @@ pub fn run(rx: Receiver<Msg>, dir: &Path) -> Result<WriterStats, hound::Error> {
 /// Devuelve la duración resultante en segundos.
 pub fn repair_wav(path: &Path) -> io::Result<f64> {
     use std::fs::OpenOptions;
-    use std::io::{Read, Seek, SeekFrom, Write};
+    use std::io::{Seek, SeekFrom, Write};
     let mut f = OpenOptions::new().read(true).write(true).open(path)?;
-    let len = f.metadata()?.len();
-    let mut pos = 12u64;
-    loop {
-        let mut hdr = [0u8; 8];
-        f.seek(SeekFrom::Start(pos))?;
-        f.read_exact(&mut hdr)?;
-        if &hdr[..4] == b"data" {
-            let data = (len - pos - 8) / 4 * 4; // muestras f32 mono completas
-            f.set_len(pos + 8 + data)?;
-            f.seek(SeekFrom::Start(4))?;
-            f.write_all(&((pos + data) as u32).to_le_bytes())?;
-            f.seek(SeekFrom::Start(pos + 4))?;
-            f.write_all(&(data as u32).to_le_bytes())?;
-            return Ok(data as f64 / 4.0 / f64::from(SAMPLE_RATE));
-        }
-        pos += 8 + u64::from(u32::from_le_bytes(hdr[4..].try_into().unwrap()));
-        if pos + 8 > len {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "WAV sin chunk data"));
-        }
-    }
+    let start = lira_core::wav::data_start(&mut f)?;
+    let data = (f.metadata()?.len() - start) / 4 * 4; // muestras f32 mono completas
+    f.set_len(start + data)?;
+    f.seek(SeekFrom::Start(4))?;
+    f.write_all(&((start - 8 + data) as u32).to_le_bytes())?;
+    f.seek(SeekFrom::Start(start - 4))?;
+    f.write_all(&(data as u32).to_le_bytes())?;
+    Ok(data as f64 / 4.0 / f64::from(SAMPLE_RATE))
 }
 
 impl From<hound::Error> for crate::CaptureError {

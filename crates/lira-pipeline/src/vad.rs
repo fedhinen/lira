@@ -359,7 +359,7 @@ mod tests {
         let model = crate::models::ensure_model(crate::models::ModelId::SileroVad, |_, _, _| {})
             .unwrap()
             .join(crate::models::ModelId::SileroVad.main_file());
-        let env = ort::init().build().unwrap();
+        let env = crate::ort_env().unwrap();
         let mut vad = Vad::new(&model, &env).unwrap();
         let segs = vad.segments(&audio, |_| {}).unwrap();
         drop(vad);

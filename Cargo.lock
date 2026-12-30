@@ -4263,6 +4263,8 @@ dependencies = [
  "lira-llm",
  "lira-pipeline",
  "lira-store",
+ "objc2-app-kit 0.3.2",
+ "raw-window-handle",
  "serde_json",
  "tokio",
 ]
@@ -4317,16 +4319,19 @@ name = "lira-pipeline"
 version = "1.1.0"
 dependencies = [
  "anyhow",
+ "flate2",
  "hound",
  "lira-core",
  "lira-store",
  "parakeet-rs",
+ "realfft",
  "rubato",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "speakrs",
  "thiserror 2.0.21",
+ "tinyasr",
  "ureq",
  "whisper-rs",
 ]
@@ -7770,6 +7775,10 @@ dependencies = [
  "bytemuck",
  "strict-num",
 ]
+
+[[package]]
+name = "tinyasr"
+version = "0.1.0"
 
 [[package]]
 name = "tinystr"

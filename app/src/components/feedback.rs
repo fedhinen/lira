@@ -27,6 +27,7 @@ pub fn state_label(s: &MeetingState) -> (u32, &'static str) {
         MeetingState::Paused => (WARNING, "En pausa"),
         MeetingState::Processing => (TERTIARY, "Procesando…"),
         MeetingState::Summarizing => (TERTIARY, "Resumiendo…"),
+        MeetingState::Retranscribing => (TERTIARY, "Retranscribiendo…"),
         MeetingState::Ready => (SUCCESS, "Lista"),
         MeetingState::Error { .. } => (DANGER, "Error"),
     }

@@ -56,9 +56,9 @@ pub fn with_main_now(
     .detach();
 }
 
-pub fn start_recording(cx: &mut App) {
+pub fn start_recording(realtime: bool, cx: &mut App) {
     let orch = Orchestrator::global(cx);
-    match orch.update(cx, |o, cx| o.start(cx)) {
+    match orch.update(cx, |o, cx| o.start(realtime, cx)) {
         Ok(id) => {
             floating::open(cx);
             let remind = orch.read(cx).core.setting("consent_reminder").as_deref() != Some("0");

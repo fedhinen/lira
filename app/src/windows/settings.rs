@@ -11,7 +11,7 @@ use gpui_component::button::Button;
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::menu::{DropdownMenu, PopupMenuItem};
 use lira_llm::ProviderKind;
-use lira_pipeline::Cloud;
+use lira_pipeline::{Cloud, TINYASR};
 
 pub const PROVIDERS: [(ProviderKind, &str); 3] = [
     (ProviderKind::OpenAi, "OpenAI"),
@@ -56,6 +56,16 @@ pub fn bytes_label(b: u64) -> String {
     } else {
         format!("{mb:.0} MB")
     }
+}
+
+/// Motores de transcripción: id del ajuste `engine` y nombre visible.
+pub fn engines() -> Vec<(&'static str, &'static str)> {
+    let mut v = vec![("parakeet", "Parakeet"), (TINYASR, "TinyASR")];
+    if cfg!(feature = "whisper") {
+        v.push(("whisper", "Whisper"));
+    }
+    v.extend(Cloud::ALL.map(|c| (c.id(), c.name())));
+    v
 }
 
 fn kind(cx: &App) -> ProviderKind {
@@ -316,11 +326,6 @@ impl Render for SettingsView {
         let profile = setting("aws_profile", "");
         let reclaimable = Orchestrator::global(cx).read(cx).core.reclaimable_bytes(FREE_MIN_AGE);
         let provider_name = PROVIDERS.iter().find(|p| p.0 == k).map_or("", |p| p.1);
-        let mut engines = vec![("parakeet", "Parakeet")];
-        if cfg!(feature = "whisper") {
-            engines.push(("whisper", "Whisper"));
-        }
-        engines.extend(Cloud::ALL.map(|c| (c.id(), c.name())));
         let cloud = cloud(cx);
         div()
             .id("settings-scroll")
@@ -383,53 +388,63 @@ impl Render for SettingsView {
                                     .children(status(&self.key_status))
                             })
                             .when(k == ProviderKind::Bedrock, |d| {
-                                d.child(field(
-                                    "Perfil de AWS",
-                                    if self.profiles.is_empty() {
-                                        caption()
-                                            .child("No hay perfiles en ~/.aws/config: se usa la cadena de credenciales por defecto.")
-                                            .into_any_element()
-                                    } else {
-                                        let names = self.profiles.clone();
-                                        let current = profile.clone();
-                                        div()
-                                            .flex()
-                                            .child(
-                                                Button::new("profile")
-                                                    .outline()
-                                                    .label(if profile.is_empty() {
-                                                        "Elegir perfil".to_string()
-                                                    } else {
-                                                        profile.clone()
-                                                    })
-                                                    .dropdown_caret(true)
-                                                    .dropdown_menu(move |mut menu, _, _| {
-                                                        for n in &names {
-                                                            let v = n.clone();
-                                                            menu = menu.item(
-                                                                PopupMenuItem::new(n.clone())
-                                                                    .checked(*n == current)
-                                                                    .on_click(move |_, _, cx| set(cx, "aws_profile", &v)),
-                                                            );
-                                                        }
-                                                        menu
-                                                    }),
-                                            )
-                                            .into_any_element()
-                                    },
-                                ))
-                                .child(field("Región", Input::new(&self.region)))
-                                .child(
-                                    div().flex().child(
-                                        button("test", "Probar conexión", Kind::Secondary, None)
-                                            .on_click(cx.listener(|this, _, _, cx| this.test_bedrock(cx))),
-                                    ),
+                                d.child(
+                                    div()
+                                        .flex()
+                                        .items_end()
+                                        .gap(px(12.))
+                                        .child(div().flex_1().min_w_0().overflow_hidden().child(field(
+                                            "Perfil de AWS",
+                                            if self.profiles.is_empty() {
+                                                caption()
+                                                    .child("No hay perfiles en ~/.aws/config: se usa la cadena de credenciales por defecto.")
+                                                    .into_any_element()
+                                            } else {
+                                                let names = self.profiles.clone();
+                                                let current = profile.clone();
+                                                div()
+                                                    .flex()
+                                                    .child(
+                                                        Button::new("profile")
+                                                            .outline()
+                                                            .label(if profile.is_empty() {
+                                                                "Elegir perfil".to_string()
+                                                            } else {
+                                                                profile.clone()
+                                                            })
+                                                            .dropdown_caret(true)
+                                                            .dropdown_menu(move |mut menu, _, _| {
+                                                                for n in &names {
+                                                                    let v = n.clone();
+                                                                    menu = menu.item(
+                                                                        PopupMenuItem::new(n.clone())
+                                                                            .checked(*n == current)
+                                                                            .on_click(move |_, _, cx| set(cx, "aws_profile", &v)),
+                                                                    );
+                                                                }
+                                                                menu
+                                                            }),
+                                                    )
+                                                    .into_any_element()
+                                            },
+                                        )))
+                                        .child(div().w(px(200.)).flex_none().child(field(
+                                            "Región",
+                                            Input::new(&self.region),
+                                        )))
+                                        // Alto de los campos: centra el botón, que es más bajo.
+                                        .child(
+                                            div().h(px(32.)).flex().flex_none().items_center().child(
+                                                button("test", "Probar conexión", Kind::Secondary, None)
+                                                    .on_click(cx.listener(|this, _, _, cx| this.test_bedrock(cx))),
+                                            ),
+                                        ),
                                 )
                                 .children(status(&self.test_status))
                             }),
                     )
                     .child(
-                        block("Transcripción", "Se hace al terminar la grabación. Parakeet y Whisper funcionan en tu Mac; el resto recibe el audio.")
+                        block("Transcripción", "Se hace al terminar la grabación. Parakeet, TinyASR y Whisper funcionan en tu Mac; el resto recibe el audio. Grabar en realtime usa siempre TinyASR.")
                             .child(field(
                                 "Idioma de las reuniones",
                                 chips(
@@ -441,7 +456,7 @@ impl Render for SettingsView {
                             ))
                             .child(field(
                                 "Motor",
-                                chips("engine", &engines, |v| v == engine, move |v, w, cx| {
+                                chips("engine", &engines(), |v| v == engine, move |v, w, cx| {
                                     view.update(cx, |s, cx| s.set_engine(v, w, cx))
                                 }),
                             ))
@@ -463,7 +478,7 @@ impl Render for SettingsView {
                             }),
                     )
                     .child(
-                        block("Privacidad", "Qué se guarda y qué se recuerda al grabar.")
+                        block("Privacidad", "Qué se guarda y qué se recuerda al grabar. Sin el audio original no se puede retranscribir.")
                             .child(field(
                                 "Audio original",
                                 chips(

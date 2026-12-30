@@ -5,11 +5,13 @@ edition.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+flate2 = "1"
 hound.workspace = true
 lira-core.workspace = true
 lira-store.workspace = true
 # Fija ort =2.0.0-rc.15 y lo reexporta como `parakeet_rs::ort`: el VAD usa ese mismo ort.
 parakeet-rs = "0.5"
+realfft = "3.5"
 rubato = "5.1"
 serde.workspace = true
 serde_json.workspace = true
@@ -17,6 +19,7 @@ sha2 = "0.10"
 # Con `coreml` no usa ort; `online` da ModelManager (descarga con caché propia).
 speakrs = { version = "0.8.1", default-features = false, features = ["coreml", "online"] }
 thiserror.workspace = true
+tinyasr = { path = "../tinyasr" }
 ureq = { version = "3.6", default-features = false, features = ["native-tls", "multipart"] }
 whisper-rs = { version = "0.16", optional = true }
 

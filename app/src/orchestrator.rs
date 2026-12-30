@@ -4,14 +4,16 @@
 use anyhow::{Context as _, bail};
 use gpui::{App, AppContext, Context, Entity, Global, Task};
 use lira_capture::{CaptureError, Recorder};
-use lira_core::{Event, MeetingId, MeetingState, NoteBlock, Stage, paths};
+use lira_core::{Event, MeetingId, MeetingState, NoteBlock, Source, Stage, paths};
 use lira_llm::providers::{anthropic, anthropic::Anthropic, bedrock, bedrock::Bedrock, openai::OpenAi};
 use lira_llm::{MeetingSummary, ProviderConfig, ProviderKind, SummaryInput, aws, summarize_meeting};
-use lira_pipeline::{Cloud, Engine, PipelineConfig, ProgressEvent, Transcript};
+use lira_pipeline::live::{self, LiveEvent};
+use lira_pipeline::{Engine, PipelineConfig, ProgressEvent, TINYASR, Transcript};
 use lira_store::Store;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 /// Lo que el orquestador necesita de una grabación en curso.
@@ -89,7 +91,9 @@ impl Core {
         Ok(next)
     }
 
-    pub fn start(&mut self) -> anyhow::Result<MeetingId> {
+    /// `realtime`: la reunión se transcribe siempre con TinyASR, también si hay que
+    /// recuperarla tras un cierre (nunca pasa a una API por el motor de Ajustes).
+    pub fn start(&mut self, realtime: bool) -> anyhow::Result<MeetingId> {
         if self.active.is_some() {
             bail!("ya hay una grabación en curso");
         }
@@ -98,6 +102,9 @@ impl Core {
         self.store.create_meeting(id, &MeetingState::Recording)?;
         if let Some(lang) = self.store.setting("language")?.filter(|l| l != "auto") {
             self.store.set_language(id, Some(&lang))?;
+        }
+        if realtime {
+            self.store.set_engine(id, TINYASR)?;
         }
         self.active = Some((id, cap));
         Ok(id)
@@ -149,6 +156,25 @@ impl Core {
         }
         let s = self.apply(id, Event::Retry)?;
         Ok(Job::for_state(id, &s))
+    }
+
+    /// Rehace solo la transcripción; el resumen se queda como está.
+    pub fn retranscribe(&self, id: MeetingId) -> anyhow::Result<()> {
+        if !self.has_audio(id) {
+            bail!("el audio original ya se borró: no se puede volver a transcribir");
+        }
+        self.apply(id, Event::Retranscribe)?;
+        Ok(())
+    }
+
+    /// La retranscripción no terminó: si había una transcripción, la reunión sigue con ella.
+    fn retranscribe_failed(&self, id: MeetingId, msg: String) -> anyhow::Result<MeetingState> {
+        let ev = if self.store.segments(id)?.is_empty() {
+            Event::Fail(msg)
+        } else {
+            Event::ProcessingDone
+        };
+        self.apply(id, ev)
     }
 
     /// Los dos WAV siguen en disco (el pipeline necesita ambos).
@@ -220,7 +246,11 @@ impl Core {
     pub fn delete(&self, id: MeetingId) -> anyhow::Result<()> {
         if matches!(
             self.store.meeting(id)?.state,
-            MeetingState::Recording | MeetingState::Paused | MeetingState::Processing | MeetingState::Summarizing
+            MeetingState::Recording
+                | MeetingState::Paused
+                | MeetingState::Processing
+                | MeetingState::Summarizing
+                | MeetingState::Retranscribing
         ) {
             bail!("no se puede eliminar una reunión que se está grabando o procesando");
         }
@@ -253,6 +283,10 @@ impl Core {
                     state = self.apply(m.id, Event::Fail(format!("audio irrecuperable ({e})")))?;
                 }
             }
+            // No se relanza sola: con una API volvería a costar.
+            if state == MeetingState::Retranscribing {
+                state = self.retranscribe_failed(m.id, "se interrumpió la retranscripción".into())?;
+            }
             jobs.extend(Job::for_state(m.id, &state));
         }
         Ok(jobs)
@@ -262,13 +296,16 @@ impl Core {
         self.store.setting(key).ok().flatten()
     }
 
+    /// Motor de la reunión (realtime) o, si no tiene, el de Ajustes.
+    pub fn engine_id(&self, id: MeetingId) -> String {
+        (self.store.meeting(id).ok().and_then(|m| m.engine))
+            .or_else(|| self.setting("engine"))
+            .unwrap_or_else(|| "whisper".into())
+    }
+
     pub fn pipeline_config(&self, id: MeetingId) -> PipelineConfig {
         PipelineConfig {
-            engine: match self.setting("engine").as_deref() {
-                Some("parakeet") => Engine::Parakeet,
-                Some(id) => Cloud::from_id(id).map_or(Engine::Whisper, Engine::Cloud),
-                None => Engine::Whisper,
-            },
+            engine: Engine::from_id(&self.engine_id(id)).unwrap_or_default(),
             language: self.store.meeting(id).ok().and_then(|m| m.language),
             fast_diarization: false,
         }
@@ -364,6 +401,57 @@ enum WorkerMsg {
     Progress(MeetingId, ProgressEvent),
     Processed(MeetingId, Result<Transcript, String>),
     Summarized(MeetingId, ProviderConfig, Result<MeetingSummary, String>),
+    Live(MeetingId, Result<LiveEvent, String>),
+}
+
+/// Texto en vivo de la grabación en curso. Solo en memoria: al detener se transcribe entera.
+pub struct Live {
+    pub lines: Vec<(Source, String)>,
+    /// Lo que aún puede cambiar, por pista.
+    pub partial: Vec<(Source, String)>,
+    /// Qué pasa mientras no hay texto (descarga, fallo).
+    pub status: Option<String>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Live {
+    fn new() -> Self {
+        Self {
+            lines: Vec::new(),
+            partial: Vec::new(),
+            status: Some("Preparando la transcripción…".into()),
+            stop: Arc::default(),
+        }
+    }
+
+    fn apply(&mut self, ev: Result<LiveEvent, String>) {
+        match ev {
+            Ok(LiveEvent::Download(f)) => {
+                self.status = Some(format!("Descargando el modelo… {:.0} %", f * 100.0));
+            }
+            Ok(LiveEvent::Ready) => self.status = None,
+            Ok(LiveEvent::Commit(src, text)) => {
+                self.partial.retain(|p| p.0 != src);
+                self.lines.push((src, text));
+            }
+            Ok(LiveEvent::Partial(src, text)) => {
+                self.partial.retain(|p| p.0 != src);
+                if !text.is_empty() {
+                    self.partial.push((src, text));
+                }
+            }
+            Err(e) => {
+                self.partial.clear();
+                self.status = Some(format!("Sin texto en vivo: {e}. La grabación continúa."));
+            }
+        }
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
 }
 
 pub struct Orchestrator {
@@ -373,6 +461,9 @@ pub struct Orchestrator {
     pub unsaved_notes: bool,
     /// Último error que la UI debe mostrar como toast.
     pub last_error: Option<String>,
+    /// Solo mientras se graba en realtime.
+    pub live: Option<Live>,
+    worker_tx: async_channel::Sender<WorkerMsg>,
     pipeline_tx: mpsc::Sender<(MeetingId, PipelineConfig)>,
     llm_tx: mpsc::Sender<(MeetingId, ProviderConfig, SummaryInput)>,
     ticker: Option<Task<()>>,
@@ -391,7 +482,7 @@ impl Orchestrator {
     pub fn init(store: Store, cx: &mut App) -> Entity<Self> {
         let (tx, rx) = async_channel::unbounded::<WorkerMsg>();
         let pipeline_tx = spawn_pipeline_worker(tx.clone());
-        let llm_tx = spawn_llm_worker(tx);
+        let llm_tx = spawn_llm_worker(tx.clone());
         let entity = cx.new(|cx: &mut Context<Self>| {
             let worker_rx = cx.spawn(async move |this, cx| {
                 while let Ok(msg) = rx.recv().await {
@@ -405,11 +496,18 @@ impl Orchestrator {
                 progress: HashMap::new(),
                 unsaved_notes: false,
                 last_error: None,
+                live: None,
+                worker_tx: tx,
                 pipeline_tx,
                 llm_tx,
                 ticker: None,
                 _worker_rx: worker_rx,
             };
+            if (o.core.store.unfinished_meetings())
+                .is_ok_and(|v| v.iter().any(|m| m.state == MeetingState::Retranscribing))
+            {
+                o.last_error = Some("Una retranscripción se interrumpió al cerrar Lira. Puedes volver a lanzarla.".into());
+            }
             match o.core.recover() {
                 Ok(jobs) => jobs.into_iter().for_each(|j| o.enqueue(j)),
                 Err(e) => o.last_error = Some(format!("No se pudo recuperar: {e}")),
@@ -424,8 +522,14 @@ impl Orchestrator {
         self.core.active.as_ref().map(|(id, _)| *id)
     }
 
-    pub fn start(&mut self, cx: &mut Context<Self>) -> anyhow::Result<MeetingId> {
-        let id = self.core.start()?;
+    pub fn start(&mut self, realtime: bool, cx: &mut Context<Self>) -> anyhow::Result<MeetingId> {
+        let id = self.core.start(realtime)?;
+        self.live = realtime.then(|| {
+            let live = Live::new();
+            let language = self.core.pipeline_config(id).language;
+            spawn_live_worker(id, language, live.stop.clone(), self.worker_tx.clone());
+            live
+        });
         // Temporizador del flotante: un repintado por segundo mientras se graba.
         self.ticker = Some(cx.spawn(async move |this, cx| {
             loop {
@@ -446,6 +550,7 @@ impl Orchestrator {
 
     pub fn stop(&mut self, cx: &mut Context<Self>) {
         self.ticker = None;
+        self.live = None;
         match self.core.stop() {
             Ok((_, job)) => job.into_iter().for_each(|j| self.enqueue(j)),
             Err(e) => self.last_error = Some(e.to_string()),
@@ -459,6 +564,19 @@ impl Orchestrator {
             Err(e) => self.last_error = Some(e.to_string()),
         }
         cx.notify();
+    }
+
+    /// Solo la transcripción, con el motor elegido. No encola el resumen.
+    pub fn retranscribe(&mut self, id: MeetingId, engine: Engine, cx: &mut Context<Self>) {
+        let r = self.core.retranscribe(id);
+        if r.is_ok() {
+            let cfg = PipelineConfig {
+                engine,
+                ..self.core.pipeline_config(id)
+            };
+            let _ = self.pipeline_tx.send((id, cfg));
+        }
+        self.report(r, cx);
     }
 
     /// Solo la etapa `Summarizing`, con otro proveedor o instrucciones adicionales.
@@ -513,7 +631,15 @@ impl Orchestrator {
     }
 
     fn fail(&mut self, id: MeetingId, msg: String) {
-        if let Err(e) = self.core.apply(id, Event::Fail(msg)) {
+        let retranscribing = (self.core.store.meeting(id))
+            .is_ok_and(|m| m.state == MeetingState::Retranscribing);
+        let r = if retranscribing {
+            self.last_error = Some(format!("No se pudo retranscribir: {msg}"));
+            self.core.retranscribe_failed(id, msg)
+        } else {
+            self.core.apply(id, Event::Fail(msg))
+        };
+        if let Err(e) = r {
             self.last_error = Some(e.to_string());
         }
     }
@@ -526,6 +652,12 @@ impl Orchestrator {
             WorkerMsg::Processed(id, r) => {
                 self.progress.remove(&id);
                 let saved = r.and_then(|t| {
+                    // Un resultado vacío no debe borrar la transcripción que ya había.
+                    if t.segments.is_empty()
+                        && self.core.store.segments(id).is_ok_and(|s| !s.is_empty())
+                    {
+                        return Err("no se detectó voz".into());
+                    }
                     (self.core.store)
                         .save_transcript(id, &t.segments, &t.speakers)
                         .map_err(|e| e.to_string())
@@ -534,11 +666,20 @@ impl Orchestrator {
                     Ok(()) => {
                         lira_pipeline::clear_checkpoint(&self.core.meeting_dir(id));
                         match self.core.apply(id, Event::ProcessingDone) {
-                            Ok(_) => self.enqueue(Job::Summarize(id)),
+                            // Tras retranscribir queda `Ready`: no hay nada que encolar.
+                            Ok(s) => (Job::for_state(id, &s).into_iter()).for_each(|j| self.enqueue(j)),
                             Err(e) => self.last_error = Some(e.to_string()),
                         }
                     }
                     Err(e) => self.fail(id, e),
+                }
+            }
+            WorkerMsg::Live(id, ev) => {
+                // Lo que llegue tras detener ya no interesa.
+                if self.recording() == Some(id)
+                    && let Some(live) = &mut self.live
+                {
+                    live.apply(ev);
                 }
             }
             WorkerMsg::Summarized(id, cfg, r) => {
@@ -613,6 +754,27 @@ fn spawn_pipeline_worker(
     tx
 }
 
+/// Hilo de la transcripción en vivo: uno por grabación, hasta que `stop` sea verdadero.
+fn spawn_live_worker(
+    id: MeetingId,
+    language: Option<String>,
+    stop: Arc<AtomicBool>,
+    out: async_channel::Sender<WorkerMsg>,
+) {
+    let fwd = out.clone();
+    let r = std::thread::Builder::new().name("lira-live".into()).spawn(move || {
+        let r = live::run(&paths::meeting_dir(id), language.as_deref(), &stop, |e| {
+            let _ = fwd.send_blocking(WorkerMsg::Live(id, Ok(e)));
+        });
+        if let Err(e) = r {
+            let _ = fwd.send_blocking(WorkerMsg::Live(id, Err(e.to_string())));
+        }
+    });
+    if let Err(e) = r {
+        let _ = out.send_blocking(WorkerMsg::Live(id, Err(e.to_string())));
+    }
+}
+
 /// Hilo del LLM con su propio runtime de tokio (la UI usa el executor de gpui).
 fn spawn_llm_worker(
     out: async_channel::Sender<WorkerMsg>,
@@ -674,8 +836,8 @@ mod tests {
     #[test]
     fn record_pause_stop_queues_processing() {
         let mut c = core();
-        let id = c.start().unwrap();
-        assert!(c.start().is_err(), "una sola grabación a la vez");
+        let id = c.start(false).unwrap();
+        assert!(c.start(false).is_err(), "una sola grabación a la vez");
         assert_eq!(state(&c, id), MeetingState::Recording);
         c.toggle_pause().unwrap();
         assert_eq!(state(&c, id), MeetingState::Paused);
@@ -710,7 +872,7 @@ mod tests {
     #[test]
     fn retry_requeues_failed_stage() {
         let mut c = core();
-        let id = c.start().unwrap();
+        let id = c.start(false).unwrap();
         c.stop().unwrap();
         c.apply(id, Event::ProcessingDone).unwrap();
         c.apply(id, Event::Fail("429".into())).unwrap();
@@ -737,24 +899,85 @@ mod tests {
         std::fs::remove_dir_all(&c.meetings_root).ok();
     }
 
-    #[test]
-    fn retention_never_deletes_audio_unless_ready() {
-        let mut c = core();
-        c.store.set_setting("retention", "delete").unwrap();
-        let seg = lira_core::Segment {
-            id: 0,
-            source: lira_core::Source::Mic,
+    fn seg() -> lira_core::Segment {
+        lira_core::Segment {
+            id: 1,
+            source: Source::Mic,
             speaker: "Yo".into(),
             start: 0.0,
             end: 1.0,
             text: "hola".into(),
-        };
+        }
+    }
+
+    #[test]
+    fn retranscribe_never_queues_summary_and_failure_keeps_transcript() {
+        let mut c = core();
+        let id = with_audio(&c, MeetingState::Ready);
+        c.store.save_transcript(id, &[seg()], &[]).unwrap();
+        c.retranscribe(id).unwrap();
+        assert!(c.retranscribe(id).is_err(), "ya hay una en curso");
+        assert!(c.delete(id).is_err());
+        let s = c.apply(id, Event::ProcessingDone).unwrap();
+        assert_eq!((Job::for_state(id, &s), s), (None, MeetingState::Ready));
+
+        c.retranscribe(id).unwrap();
+        assert_eq!(c.retranscribe_failed(id, "red".into()).unwrap(), MeetingState::Ready);
+        assert_eq!(c.store.segments(id).unwrap(), [seg()]);
+
+        // Cierre a mitad: al reabrir no se relanza.
+        c.retranscribe(id).unwrap();
+        assert!(c.recover().unwrap().is_empty());
+        assert_eq!(state(&c, id), MeetingState::Ready);
+
+        // Sin transcripción previa vuelve al error reintentable.
+        let failed = with_audio(&c, fail(Stage::Processing));
+        c.retranscribe(failed).unwrap();
+        assert_eq!(c.retranscribe_failed(failed, "x".into()).unwrap(), fail(Stage::Processing));
+
+        c.delete_audio(id).unwrap();
+        assert!(c.retranscribe(id).is_err(), "sin audio");
+        std::fs::remove_dir_all(&c.meetings_root).ok();
+    }
+
+    #[test]
+    fn realtime_meeting_ignores_the_engine_in_settings() {
+        let mut c = core();
+        c.store.set_setting("engine", "openai").unwrap();
+        let live = c.start(true).unwrap();
+        c.stop().unwrap();
+        let normal = c.start(false).unwrap();
+        assert_eq!(c.pipeline_config(live).engine, Engine::TinyAsr);
+        assert_eq!(c.pipeline_config(normal).engine, Engine::Cloud(lira_pipeline::Cloud::OpenAi));
+    }
+
+    #[test]
+    fn live_text_replaces_partials_per_track() {
+        let mut l = Live::new();
+        let (mic, sys) = (Source::Mic, Source::System);
+        l.apply(Ok(LiveEvent::Ready));
+        l.apply(Ok(LiveEvent::Partial(mic, "ho".into())));
+        l.apply(Ok(LiveEvent::Partial(sys, "qué".into())));
+        l.apply(Ok(LiveEvent::Partial(mic, "hola".into())));
+        assert_eq!(l.partial, [(sys, "qué".into()), (mic, "hola".into())]);
+        l.apply(Ok(LiveEvent::Commit(mic, "Hola.".into())));
+        assert_eq!((l.lines.len(), l.partial.len()), (1, 1));
+        l.apply(Err("sin red".into()));
+        assert!(l.partial.is_empty() && l.status.is_some() && l.lines.len() == 1);
+    }
+
+    #[test]
+    fn retention_never_deletes_audio_unless_ready() {
+        let mut c = core();
+        c.store.set_setting("retention", "delete").unwrap();
+        let seg = seg();
         for s in [
             MeetingState::Idle,
             MeetingState::Recording,
             MeetingState::Paused,
             MeetingState::Processing,
             MeetingState::Summarizing,
+            MeetingState::Retranscribing,
             fail(Stage::Processing),
             fail(Stage::Summarizing),
         ] {

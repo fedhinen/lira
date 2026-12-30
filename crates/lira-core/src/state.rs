@@ -14,6 +14,8 @@ pub enum MeetingState {
     Paused,
     Processing,
     Summarizing,
+    /// Rehaciendo la transcripción de una reunión ya procesada; al terminar no se resume.
+    Retranscribing,
     Ready,
     Error { stage: Stage, message: String },
 }
@@ -30,6 +32,8 @@ pub enum Event {
     Retry,
     /// Rehacer el resumen con los segmentos guardados (desde Ready o tras fallar el resumen).
     Regenerate,
+    /// Rehacer solo la transcripción, desde el audio.
+    Retranscribe,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -50,7 +54,9 @@ impl MeetingState {
             (S::Recording | S::Paused, E::Stop) => S::Processing,
             (S::Processing, E::ProcessingDone) => S::Summarizing,
             (S::Summarizing, E::SummaryDone) => S::Ready,
-            (S::Processing, E::Fail(m)) => S::Error {
+            (S::Ready | S::Error { .. }, E::Retranscribe) => S::Retranscribing,
+            (S::Retranscribing, E::ProcessingDone) => S::Ready,
+            (S::Processing | S::Retranscribing, E::Fail(m)) => S::Error {
                 stage: Stage::Processing,
                 message: m.clone(),
             },
@@ -110,6 +116,7 @@ mod tests {
             S::Paused,
             S::Processing,
             S::Summarizing,
+            S::Retranscribing,
             S::Ready,
             err(Stage::Processing),
             err(Stage::Summarizing),
@@ -127,6 +134,7 @@ mod tests {
             E::Fail("x".into()),
             E::Retry,
             E::Regenerate,
+            E::Retranscribe,
         ]
     }
 
@@ -145,6 +153,11 @@ mod tests {
             (err(Stage::Summarizing), E::Retry, S::Summarizing),
             (S::Ready, E::Regenerate, S::Summarizing),
             (err(Stage::Summarizing), E::Regenerate, S::Summarizing),
+            (S::Ready, E::Retranscribe, S::Retranscribing),
+            (err(Stage::Processing), E::Retranscribe, S::Retranscribing),
+            (err(Stage::Summarizing), E::Retranscribe, S::Retranscribing),
+            (S::Retranscribing, E::ProcessingDone, S::Ready),
+            (S::Retranscribing, E::Fail("x".into()), err(Stage::Processing)),
         ]
     }
 

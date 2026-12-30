@@ -58,6 +58,7 @@ impl Render for Gallery {
             MeetingState::Paused,
             MeetingState::Processing,
             MeetingState::Summarizing,
+            MeetingState::Retranscribing,
             MeetingState::Ready,
             MeetingState::Error {
                 stage: Stage::Summarizing,

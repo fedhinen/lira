@@ -6,12 +6,19 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModelId {
     SileroVad,
     ParakeetTdtV3,
     WhisperLargeV3Turbo,
+    /// Español, inglés, italiano y portugués.
+    TinyAsr,
+    /// Detector de idioma de TinyASR.
+    TinyLid,
+    /// Cancelador de eco del texto en vivo.
+    DtlnAec,
 }
 
 struct ModelFile {
@@ -26,6 +33,9 @@ impl ModelId {
             Self::SileroVad => "silero-vad-v6.2",
             Self::ParakeetTdtV3 => "parakeet-tdt-0.6b-v3-int8",
             Self::WhisperLargeV3Turbo => "whisper-large-v3-turbo-q5_0",
+            Self::TinyAsr => "tinyasr-en-es-it-pt",
+            Self::TinyLid => "tinylid",
+            Self::DtlnAec => "dtln-aec-128",
         }
     }
 
@@ -60,6 +70,28 @@ impl ModelId {
                 url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin",
                 sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
             }],
+            Self::TinyAsr => &[ModelFile {
+                name: "en-es-it-pt.tzf.gz",
+                url: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/en-es-it-pt.tzf.gz",
+                sha256: "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20",
+            }],
+            Self::TinyLid => &[ModelFile {
+                name: "tinylid.bin.gz",
+                url: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/tinylid.bin.gz",
+                sha256: "40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876",
+            }],
+            Self::DtlnAec => &[
+                ModelFile {
+                    name: "model_128_1.onnx",
+                    url: "https://github.com/fastrepl/anarlog/raw/ee0a447517555a7e43a7f8166919fc1b02b7e733/crates/aec/data/models/model_128_1.onnx",
+                    sha256: "a060e46a6bebed03d6360262d814851dc6c2806cec7c1b6a388e617cae7c082c",
+                },
+                ModelFile {
+                    name: "model_128_2.onnx",
+                    url: "https://github.com/fastrepl/anarlog/raw/ee0a447517555a7e43a7f8166919fc1b02b7e733/crates/aec/data/models/model_128_2.onnx",
+                    sha256: "6b6e312f701a3fad2aac2981ca1ed978d25dffa0bc8da9f33235a2e91f56705a",
+                },
+            ],
         }
     }
 
@@ -75,6 +107,9 @@ pub fn ensure_model(
     id: ModelId,
     mut progress: impl FnMut(&str, u64, Option<u64>),
 ) -> Result<PathBuf> {
+    // El hilo en vivo y el pipeline pueden pedir el mismo modelo a la vez.
+    static LOCK: Mutex<()> = Mutex::new(());
+    let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = lira_core::paths::models_dir().join(id.dir_name());
     fs::create_dir_all(&dir)?;
     let agent = ureq::Agent::config_builder()

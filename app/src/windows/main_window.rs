@@ -295,7 +295,16 @@ impl MainWindow {
                                     .child("⌘N"),
                             )
                             .when(!recording, |b| {
-                                b.on_click(|_, _, cx| super::start_recording(cx))
+                                b.on_click(|_, _, cx| super::start_recording(false, cx))
+                            }),
+                        recording,
+                    ))
+                    .child(disabled(
+                        button("new-live", "Grabar en realtime", Kind::Secondary, Some(IconName::Captions))
+                            .w_full()
+                            .child(div().text_size(px(11.)).text_color(c(TERTIARY)).child("⌘⇧N"))
+                            .when(!recording, |b| {
+                                b.on_click(|_, _, cx| super::start_recording(true, cx))
                             }),
                         recording,
                     ))
@@ -526,7 +535,7 @@ impl Render for MainWindow {
                 .child(brand_mark(32.))
                 .child(empty_state(
                     "Ninguna reunión abierta",
-                    "Elige una del historial o empieza una nueva grabación con ⌘N.",
+                    "Elige una del historial o empieza una nueva grabación con ⌘N, o con ⌘⇧N para ver el texto en vivo.",
                 ).w_full())
                 .into_any_element(),
         };

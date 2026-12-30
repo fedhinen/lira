@@ -1,6 +1,6 @@
-//! Diálogos de la vista de reunión: regenerar resumen, renombrar hablantes y eliminar.
+//! Diálogos de la vista de reunión: re-resumir, retranscribir, renombrar hablantes y eliminar.
 //! Se muestran como overlay de la ventana principal (`MainWindow::open_dialog`).
-use super::settings::{PROVIDERS, chips};
+use super::settings::{PROVIDERS, chips, engines};
 use super::with_main;
 use crate::components::*;
 use crate::orchestrator::{Orchestrator, default_model};
@@ -11,6 +11,7 @@ use gpui::{
 use gpui_component::input::{Input, InputState, Textarea, TextareaState};
 use lira_core::MeetingId;
 use lira_llm::ProviderKind;
+use lira_pipeline::Engine;
 
 fn close(cx: &mut App) {
     with_main(cx, |mw, _, cx| mw.close_dialog(cx));
@@ -81,7 +82,7 @@ impl Render for RegenerateDialog {
         let view = cx.entity();
         let kind = self.kind;
         dialog_frame(
-            "Regenerar resumen",
+            "Re-resumir",
             div()
                 .flex()
                 .flex_col()
@@ -104,8 +105,67 @@ impl Render for RegenerateDialog {
             None,
             vec![
                 cancel(),
-                button("regen-run", "Regenerar", Kind::Primary, None)
+                button("regen-run", "Re-resumir", Kind::Primary, None)
                     .on_click(cx.listener(|this, _, _, cx| this.run(cx)))
+                    .into_any_element(),
+            ],
+        )
+    }
+}
+
+pub struct RetranscribeDialog {
+    id: MeetingId,
+    engine: String,
+}
+
+impl RetranscribeDialog {
+    pub fn new(id: MeetingId, cx: &mut Context<Self>) -> Self {
+        let engine = Orchestrator::global(cx).read(cx).core.engine_id(id);
+        Self { id, engine }
+    }
+}
+
+impl Render for RetranscribeDialog {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity();
+        let id = self.id;
+        let current = self.engine.clone();
+        let engine = Engine::from_id(&self.engine).unwrap_or_default();
+        let place = match engine {
+            Engine::Cloud(p) => format!(
+                "El audio se envía a {}, que cobra por transcribirlo según tu plan.",
+                p.name()
+            ),
+            _ => "Se hace en tu Mac: el audio no sale y no tiene costo.".into(),
+        };
+        dialog_frame(
+            "Retranscribir",
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(14.))
+                .child(field(
+                    "Motor",
+                    chips("retranscribe-engine", &engines(), move |e| e == current, move |e, _, cx| {
+                        view.update(cx, |v, cx| {
+                            v.engine = e.into();
+                            cx.notify();
+                        })
+                    }),
+                ))
+                .child(caption().child(place))
+                .child(caption().child(
+                    "Sustituye la transcripción y borra los nombres que diste a los hablantes. \
+                     El resumen no cambia: para rehacerlo usa Re-resumir.",
+                )),
+            None,
+            vec![
+                cancel(),
+                button("retranscribe-run", "Retranscribir", Kind::Primary, None)
+                    .on_click(move |_, _, cx| {
+                        Orchestrator::global(cx).update(cx, |o, cx| o.retranscribe(id, engine, cx));
+                        close(cx);
+                    })
                     .into_any_element(),
             ],
         )
@@ -151,7 +211,7 @@ impl RenameSpeakers {
             mw.reload_meeting(window, cx);
             match r {
                 Ok(()) => mw.toast(
-                    "Nombres guardados. Regenera el resumen (⌘R) para que los use.",
+                    "Nombres guardados. Usa Re-resumir (⌘R) para que aparezcan en el resumen.",
                     ToastKind::Info,
                     cx,
                 ),

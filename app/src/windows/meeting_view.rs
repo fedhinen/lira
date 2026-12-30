@@ -116,8 +116,8 @@ impl MeetingView {
     fn progress_text(&self, cx: &Context<Self>) -> String {
         let p = Orchestrator::global(cx).read(cx).progress.get(&self.id).copied();
         match (&self.meeting.state, p) {
-            (MeetingState::Processing, Some(p)) => progress_label(p),
-            (MeetingState::Processing, None) => "En cola…".into(),
+            (MeetingState::Processing | MeetingState::Retranscribing, Some(p)) => progress_label(p),
+            (MeetingState::Processing | MeetingState::Retranscribing, None) => "En cola…".into(),
             (MeetingState::Summarizing, _) => "Resumiendo…".into(),
             (MeetingState::Recording | MeetingState::Paused, _) => "Grabando…".into(),
             _ => String::new(),
@@ -182,6 +182,11 @@ impl Render for MeetingView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let m = &self.meeting;
         let (color, word) = state_label(&m.state);
+        // La transcripción anterior sigue a la vista: el avance va en la cabecera.
+        let word = match m.state {
+            MeetingState::Retranscribing => self.progress_text(cx),
+            _ => word.to_string(),
+        };
         let title = m.title.clone().unwrap_or_else(|| "Reunión sin título".into());
         let id = self.id;
         let has_audio = Orchestrator::global(cx).read(cx).core.has_audio(id);
@@ -192,6 +197,9 @@ impl Render for MeetingView {
         let content: AnyElement = match self.tab {
             SUMMARY => match &self.summary {
                 Some(s) => s.clone().into_any_element(),
+                None if m.state == MeetingState::Ready && !self.transcript.read(cx).is_empty() => {
+                    empty_state("Sin resumen", "Usa Re-resumir… (⌘R) para generarlo.").into_any_element()
+                }
                 None => self.waiting("El resumen", cx),
             },
             NOTES => self.notes.clone().into_any_element(),

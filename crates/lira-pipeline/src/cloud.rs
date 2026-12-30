@@ -11,7 +11,6 @@ use crate::{
 };
 use lira_core::paths::{MIC_WAV, SYSTEM_WAV};
 use lira_core::{Segment, Source};
-use parakeet_rs::ort;
 use serde_json::{Map, Value, json};
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -103,7 +102,7 @@ pub(crate) fn run(
     let lang = config.language.as_deref();
     let segments = match vad_model {
         Some(model) => {
-            let env = ort::init().build()?;
+            let env = crate::ort_env()?;
             let speech =
                 Vad::new(&model, &env)?.segments(&mix, |f| send(ProgressStage::Vad, None, f))?;
             openai(

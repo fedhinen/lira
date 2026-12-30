@@ -1,6 +1,7 @@
 use crate::{Result, Store, StoreError};
 use lira_core::{MeetingId, MeetingState, Segment, Source, Speaker, paths};
 use rusqlite::{OptionalExtension, Row, params};
+use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -17,6 +18,8 @@ pub struct Meeting {
     pub model_used: Option<String>,
     /// Índices de los elementos de acción marcados como hechos.
     pub action_items_done: Vec<usize>,
+    /// Motor de transcripción propio de la reunión; `None` = el de Ajustes.
+    pub engine: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -28,7 +31,7 @@ pub struct SummaryVersion {
 }
 
 const COLS: &str = "id, created_at, duration_sec, state, title, language, audio_retained, \
-                    provider_used, model_used, action_items_done";
+                    provider_used, model_used, action_items_done, engine";
 
 fn now() -> i64 {
     SystemTime::now()
@@ -57,7 +60,30 @@ fn meeting(r: &Row) -> rusqlite::Result<Meeting> {
         provider_used: r.get(7)?,
         model_used: r.get(8)?,
         action_items_done: serde_json::from_str(&done).map_err(json_err)?,
+        engine: r.get(10)?,
     })
+}
+
+fn remap_citations(json: &str, old: &HashMap<u64, f64>, new: &[Segment]) -> Result<String> {
+    let mut v: serde_json::Value = serde_json::from_str(json)?;
+    for list in ["key_points", "action_items", "decisions"] {
+        for item in v.get_mut(list).and_then(|l| l.as_array_mut()).into_iter().flatten() {
+            let Some(cites) = item.get_mut("citations").and_then(|c| c.as_array_mut()) else {
+                continue;
+            };
+            let mut ids: Vec<u32> = (cites.iter())
+                .filter_map(|c| old.get(&c.as_u64()?))
+                .filter_map(|t| {
+                    new.iter()
+                        .min_by(|a, b| (a.start - t).abs().total_cmp(&(b.start - t).abs()))
+                })
+                .map(|s| s.id)
+                .collect();
+            ids.dedup();
+            *cites = ids.into_iter().map(Into::into).collect();
+        }
+    }
+    Ok(v.to_string())
 }
 
 impl Store {
@@ -108,7 +134,7 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// Reuniones que quedaron a medias (cierre forzado): Recording, Paused, Processing o Summarizing.
+    /// Reuniones que quedaron a medias (cierre forzado): Recording, Paused, Processing, Summarizing o Retranscribing.
     pub fn unfinished_meetings(&self) -> Result<Vec<Meeting>> {
         Ok(self
             .meetings("")?
@@ -120,6 +146,7 @@ impl Store {
                         | MeetingState::Paused
                         | MeetingState::Processing
                         | MeetingState::Summarizing
+                        | MeetingState::Retranscribing
                 )
             })
             .collect())
@@ -161,6 +188,14 @@ impl Store {
         )
     }
 
+    pub fn set_engine(&self, id: MeetingId, engine: &str) -> Result<()> {
+        self.update(
+            id,
+            "UPDATE meeting SET engine = ?2 WHERE id = ?1",
+            params![id.to_string(), engine],
+        )
+    }
+
     pub fn set_audio_retained(&self, id: MeetingId, retained: bool) -> Result<()> {
         self.update(
             id,
@@ -184,7 +219,8 @@ impl Store {
         }
     }
 
-    /// Sustituye la transcripción y los hablantes de la reunión.
+    /// Sustituye la transcripción y los hablantes de la reunión. Las citas de los resúmenes
+    /// guardados pasan al segmento nuevo más cercano en el tiempo.
     pub fn save_transcript(
         &mut self,
         id: MeetingId,
@@ -192,6 +228,8 @@ impl Store {
         speakers: &[Speaker],
     ) -> Result<()> {
         let key = id.to_string();
+        let old: HashMap<u64, f64> =
+            self.segments(id)?.into_iter().map(|s| (s.id.into(), s.start)).collect();
         let tx = self.conn.transaction()?;
         tx.execute("DELETE FROM segment WHERE meeting_id = ?1", [&key])?;
         tx.execute("DELETE FROM speaker WHERE meeting_id = ?1", [&key])?;
@@ -212,6 +250,14 @@ impl Store {
             )?;
             for sp in speakers {
                 ins.execute(params![key, sp.label, sp.display_name])?;
+            }
+            let mut q = tx.prepare("SELECT rowid, json FROM summary WHERE meeting_id = ?1")?;
+            let summaries = q
+                .query_map([&key], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<Vec<(i64, String)>, _>>()?;
+            for (rowid, json) in summaries {
+                let json = remap_citations(&json, &old, segments)?;
+                tx.execute("UPDATE summary SET json = ?2 WHERE rowid = ?1", params![rowid, json])?;
             }
         }
         tx.commit()?;
@@ -506,6 +552,29 @@ mod tests {
         assert!(matches!(s.meeting(id), Err(StoreError::NotFound(_))));
         assert!(s.segments(id).unwrap().is_empty());
         assert!(s.summaries(id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn new_transcript_remaps_citations_of_every_version() {
+        let mut s = Store::open_in_memory().unwrap();
+        let id = MeetingId::new();
+        s.create_meeting(id, &MeetingState::Ready).unwrap();
+        let at = |id, start| Segment { start, end: start + 1.0, ..seg(id, "x") };
+        s.save_transcript(id, &[at(1, 0.0), at(2, 10.0), at(3, 11.0), at(4, 50.0)], &[]).unwrap();
+        let json = r#"{"title":"v","key_points":[{"text":"a","citations":[2,3]}],
+                       "decisions":[{"text":"b","citations":[4,99]}],"action_items":[]}"#;
+        s.save_summary(id, json, "v", "p", "m").unwrap();
+        s.save_summary(id, json, "v", "p", "m").unwrap();
+        s.save_transcript(id, &[at(1, 0.2), at(2, 5.0), at(3, 10.4), at(4, 30.0), at(5, 49.0)], &[])
+            .unwrap();
+        let mut q = s.conn.prepare("SELECT json FROM summary").unwrap();
+        let all: Vec<String> = q.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
+        assert_eq!(all.len(), 2);
+        for j in all {
+            let v: serde_json::Value = serde_json::from_str(&j).unwrap();
+            assert_eq!(v["key_points"][0]["citations"], serde_json::json!([3]));
+            assert_eq!(v["decisions"][0]["citations"], serde_json::json!([5]));
+        }
     }
 
     #[test]

@@ -60,7 +60,7 @@ mod tests {
             .map(|s| s.unwrap())
             .collect();
         let dir = ensure_model(ModelId::ParakeetTdtV3, |_, _, _| {}).unwrap();
-        let env = parakeet_rs::ort::init().build().unwrap();
+        let env = crate::ort_env().unwrap();
         let mut asr = Parakeet::new(&dir, &env).unwrap();
         let out = asr.transcribe(&samples).unwrap();
         drop(asr);

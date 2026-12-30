@@ -15,9 +15,11 @@ Lira graba el audio del sistema y tu micrófono durante una videollamada, sin un
 
 - **Graba sin bot**: audio del sistema y micrófono en dos pistas, directo a disco. Se puede pausar.
 - **Notas durante la llamada**: editor por bloques (títulos, listas, tareas, menú `/`) desde la ventana principal o el panel flotante, que no roba el foco.
-- **Transcripción local**: VAD, diarización y ASR con Parakeet TDT v3 (o Whisper). Español e inglés.
+- **Transcripción local**: VAD, diarización y ASR con Whisper, Parakeet TDT v3 o [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) de Telegram (32 MB, el más rápido). Español e inglés.
+- **Realtime** (⌘⇧N): muestra el texto en el panel flotante mientras grabas, con TinyASR en tu Mac. Resta del micrófono el eco del altavoz, así que no hacen falta audífonos. Es una vista previa: al detener se repasa el audio completo y se separan los hablantes.
 - **Transcripción por API** (opcional): OpenAI, Groq o AssemblyAI. Se envía un solo audio mono comprimido con las dos pistas. Solo AssemblyAI separa a cada participante; las otras distinguen entre tú y los demás. Si se corta por la red o la cuota, continúa donde se quedó.
-- **Resumen con citas**: título, resumen, decisiones y elementos de acción; las notas que escribiste pesan más. Se puede regenerar con otro proveedor sin volver a transcribir.
+- **Resumen con citas**: título, resumen, decisiones y elementos de acción; las notas que escribiste pesan más. **Re-resumir** lo rehace con otro proveedor sin volver a transcribir.
+- **Retranscribir**: rehace solo la transcripción con el motor que elijas, sin tocar el resumen. Necesita el audio original.
 - **Historial**: búsqueda de texto completo (sin importar tildes), renombrar hablantes, exportar a Markdown.
 
 ## Privacidad
@@ -57,7 +59,7 @@ Herramientas de línea de comandos para probar cada etapa por separado:
 | Binario | Qué hace |
 |---|---|
 | `lira-rec [--out DIR]` | Graba sistema y micrófono a WAV |
-| `lira-process <dir> [--engine parakeet\|whisper\|openai\|groq\|assemblyai]` | Transcribe una grabación (las API leen la clave de `LIRA_API_KEY`) |
+| `lira-process <dir> [--engine parakeet\|whisper\|tinyasr\|openai\|groq\|assemblyai]` | Transcribe una grabación (las API leen la clave de `LIRA_API_KEY`) |
 | `lira-summarize <dir> --provider …` | Resume una transcripción con un proveedor |
 
 ## Estructura
@@ -68,6 +70,7 @@ Herramientas de línea de comandos para probar cada etapa por separado:
 | `crates/lira-core` | Tipos compartidos, estados de la reunión y rutas |
 | `crates/lira-capture` | Captura con ScreenCaptureKit y permisos |
 | `crates/lira-pipeline` | Remuestreo, VAD, diarización y ASR |
+| `crates/tinyasr` | Copia de [dkaraush/tinyasr](https://github.com/dkaraush/tinyasr) (Apache-2.0) |
 | `crates/lira-llm` | Proveedores de LLM y esquema del resumen |
 | `crates/lira-store` | SQLite con búsqueda de texto completo |
 | `infra/bedrock-lira.yaml` | CloudFormation: perfil de inferencia y rol mínimo para Bedrock |

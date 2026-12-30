@@ -1,6 +1,7 @@
 //! Motores de ASR. Reciben un segmento del VAD (16 kHz mono, ≤ 25 s) y devuelven
 //! frases con tiempos relativos al inicio del segmento.
 pub mod parakeet;
+pub mod tinyasr;
 #[cfg(feature = "whisper")]
 pub mod whisper;
 
@@ -14,5 +15,7 @@ pub struct AsrOutput {
 }
 
 pub trait AsrEngine {
+    /// Al empezar cada pista, con una muestra de su voz (para detectar el idioma).
+    fn start_track(&mut self, _speech: &[f32]) {}
     fn transcribe(&mut self, samples: &[f32]) -> Result<AsrOutput>;
 }
