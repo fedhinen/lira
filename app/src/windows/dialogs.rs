@@ -1,4 +1,4 @@
-//! Diálogos de la vista de reunión: re-resumir, retranscribir, renombrar hablantes y eliminar.
+//! Diálogos de la vista de reunión: resumir y transcribir de nuevo, renombrar hablantes y eliminar.
 //! Se muestran como overlay de la ventana principal (`MainWindow::open_dialog`).
 use super::settings::{PROVIDERS, chips, engines};
 use super::with_main;
@@ -38,7 +38,7 @@ impl RegenerateDialog {
             TextareaState::new(window, cx)
                 .auto_grow(3, 8)
                 .soft_wrap(true)
-                .placeholder("Por ejemplo: «Céntrate en los riesgos» (opcional)")
+                .placeholder("Por ejemplo: «Céntrate en los riesgos»")
         });
         let mut this = Self {
             id,
@@ -82,7 +82,7 @@ impl Render for RegenerateDialog {
         let view = cx.entity();
         let kind = self.kind;
         dialog_frame(
-            "Re-resumir",
+            "Resumir de nuevo",
             div()
                 .flex()
                 .flex_col()
@@ -95,17 +95,16 @@ impl Render for RegenerateDialog {
                 ))
                 .child(field("Modelo", Input::new(&self.model)))
                 .child(field(
-                    "Instrucciones adicionales",
+                    "Instrucciones (opcional)",
                     Textarea::new(&self.instructions),
                 ))
                 .child(caption().child(
-                    "Se usa la transcripción guardada, sin volver a transcribir. \
-                     Las casillas de los elementos de acción se desmarcan.",
+                    "Las tareas marcadas se desmarcan.",
                 )),
             None,
             vec![
                 cancel(),
-                button("regen-run", "Re-resumir", Kind::Primary, None)
+                button("regen-run", "Resumir", Kind::Primary, None)
                     .on_click(cx.listener(|this, _, _, cx| this.run(cx)))
                     .into_any_element(),
             ],
@@ -133,13 +132,13 @@ impl Render for RetranscribeDialog {
         let engine = Engine::from_id(&self.engine).unwrap_or_default();
         let place = match engine {
             Engine::Cloud(p) => format!(
-                "El audio se envía a {}, que cobra por transcribirlo según tu plan.",
+                "El audio se envía a {}, que puede cobrarte.",
                 p.name()
             ),
-            _ => "Se hace en tu Mac: el audio no sale y no tiene costo.".into(),
+            _ => "El audio no sale de tu Mac.".into(),
         };
         dialog_frame(
-            "Retranscribir",
+            "Transcribir de nuevo",
             div()
                 .flex()
                 .flex_col()
@@ -153,15 +152,15 @@ impl Render for RetranscribeDialog {
                         })
                     }),
                 ))
-                .child(caption().child(place))
+                // Dos líneas reservadas: al cambiar de motor el diálogo no salta.
+                .child(caption().min_h(px(34.)).child(place))
                 .child(caption().child(
-                    "Sustituye la transcripción y borra los nombres que diste a los hablantes. \
-                     El resumen no cambia: para rehacerlo usa Re-resumir.",
+                    "Se pierden los nombres de los hablantes. El resumen no cambia.",
                 )),
             None,
             vec![
                 cancel(),
-                button("retranscribe-run", "Retranscribir", Kind::Primary, None)
+                button("retranscribe-run", "Transcribir", Kind::Primary, None)
                     .on_click(move |_, _, cx| {
                         Orchestrator::global(cx).update(cx, |o, cx| o.retranscribe(id, engine, cx));
                         close(cx);
@@ -211,7 +210,7 @@ impl RenameSpeakers {
             mw.reload_meeting(window, cx);
             match r {
                 Ok(()) => mw.toast(
-                    "Nombres guardados. Usa Re-resumir (⌘R) para que aparezcan en el resumen.",
+                    "Nombres guardados. Pulsa ⌘R para llevarlos al resumen.",
                     ToastKind::Info,
                     cx,
                 ),
@@ -236,7 +235,7 @@ impl Render for RenameSpeakers {
             None,
             vec![
                 cancel(),
-                button("rename-save", "Guardar nombres", Kind::Primary, None)
+                button("rename-save", "Guardar", Kind::Primary, None)
                     .on_click(cx.listener(|this, _, _, cx| this.save(cx)))
                     .into_any_element(),
             ],
@@ -264,7 +263,7 @@ impl Render for ConfirmDelete {
         dialog_frame(
             format!("¿Eliminar «{}»?", self.title),
             caption().child(
-                "Se borran la transcripción, las notas, los resúmenes y el audio. No se puede deshacer.",
+                "Se borra todo: audio, texto, notas y resúmenes. No se puede deshacer.",
             ),
             Some(
                 button("delete-run", "Eliminar", Kind::Danger, None)

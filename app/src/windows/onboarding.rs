@@ -100,8 +100,7 @@ impl Render for Onboarding {
                         .child(brand_mark(40.).mb(px(12.)))
                         .child(headline().child("Antes de grabar"))
                         .child(caption().child(
-                            "Lira graba tu micrófono y el audio del sistema, sin unirse a la reunión. \
-                             El audio no sale de tu Mac, salvo que elijas transcribir con una API en Ajustes.",
+                            "El audio no sale de tu Mac, salvo que elijas transcribir con una API en Ajustes.",
                         )),
                 )
                 .child(group(
@@ -110,7 +109,7 @@ impl Render for Onboarding {
                         permission_row(
                             "screen",
                             "Grabación de pantalla y audio del sistema",
-                            "Para oír a los demás participantes. Lira no graba la imagen.",
+                            "Para oír a los demás. No graba la imagen.",
                             p.screen,
                             SCREEN_URL,
                             true,
@@ -127,12 +126,11 @@ impl Render for Onboarding {
                 ))
                 .when(self.asked && p.screen != AuthStatus::Granted, |d| {
                     d.child(caption().child(
-                        "macOS aplica el permiso de grabación de pantalla al reabrir la app. \
-                         Concédelo en Ajustes del Sistema y vuelve a abrir Lira.",
+                        "Concede el permiso en Ajustes del Sistema y vuelve a abrir Lira.",
                     ))
                 })
                 .child(banner_warning(
-                    "Grabar sin bot no avisa a los demás. En muchos lugares hay que informar o pedir consentimiento a quienes participan.",
+                    "Lira no avisa a los demás de que grabas. En muchos lugares hay que pedirles permiso.",
                     div(),
                 ))
                 .child(

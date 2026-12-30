@@ -1,14 +1,13 @@
-//! Resumen: título editable, resumen, elementos de acción con casillas, decisiones y
+//! Resumen: texto, tareas con casillas, decisiones y
 //! puntos clave, cada uno con sus citas numeradas a segmentos de la transcripción.
 use crate::components::*;
 use crate::orchestrator::Orchestrator;
 use crate::theme::*;
 use gpui::{
-    AnyElement, Context, Entity, EventEmitter, IntoElement, ParentElement, Render, SharedString,
-    Styled, Subscription, Window, div, prelude::*, px,
+    AnyElement, Context, EventEmitter, IntoElement, ParentElement, Render, SharedString,
+    Styled, Window, div, prelude::*, px,
 };
 use std::collections::HashMap;
-use gpui_component::input::{Input, InputEvent, InputState};
 use lira_core::MeetingId;
 use lira_llm::MeetingSummary;
 
@@ -21,19 +20,14 @@ pub struct SummaryTab {
     /// Segmento citado → (número de cita, texto del segmento).
     cites: HashMap<u32, (usize, SharedString)>,
     done: Vec<usize>,
-    title: Entity<InputState>,
-    _sub: Subscription,
 }
 
 impl SummaryTab {
     pub fn new(
         id: MeetingId,
         summary: MeetingSummary,
-        title: String,
         done: Vec<usize>,
         segment_text: impl Fn(u32) -> Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
     ) -> Self {
         // Numeradas por primera aparición en toda la nota, en el orden en que se pintan.
         let mut cites = HashMap::new();
@@ -47,27 +41,11 @@ impl SummaryTab {
                 cites.insert(c, (cites.len() + 1, text.into()));
             }
         }
-        let input = cx.new(|cx| InputState::new(window, cx).default_value(title));
-        let sub = cx.subscribe(&input, move |this: &mut Self, input, e: &InputEvent, cx| {
-            // Se guarda al salir del campo o con Enter, no en cada tecla.
-            if matches!(e, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                let t = input.read(cx).value().trim().to_string();
-                if !t.is_empty() {
-                    let id = this.id;
-                    Orchestrator::global(cx).update(cx, |o, cx| {
-                        let _ = o.core.store.set_title(id, &t);
-                        cx.notify();
-                    });
-                }
-            }
-        });
         Self {
             id,
             summary,
             cites,
             done,
-            title: input,
-            _sub: sub,
         }
     }
 
@@ -82,6 +60,10 @@ impl SummaryTab {
             let _ = o.core.store.set_action_items_done(id, &done);
         });
         cx.notify();
+    }
+
+    fn first(&self, ids: &[u32]) -> Option<u32> {
+        ids.iter().copied().find(|c| self.cites.contains_key(c))
     }
 
     /// Círculos ①②③ de un ítem; una cita a un segmento que no existe no se muestra.
@@ -106,9 +88,24 @@ fn section(title: &'static str, rows: Vec<gpui::AnyElement>) -> impl IntoElement
     group(Some(title.into()), rows)
 }
 
-fn text_row(prefix: &'static str, i: usize, text: &str, cites: Vec<AnyElement>) -> AnyElement {
+/// Toda la fila lleva a su primera cita (`open`); sin citas no reacciona.
+fn text_row(
+    prefix: &'static str,
+    i: usize,
+    text: &str,
+    cites: Vec<AnyElement>,
+    open: Option<u32>,
+    cx: &mut Context<SummaryTab>,
+) -> AnyElement {
     list_row((prefix, i), i == 0)
         .min_h(px(40.))
+        .map(|d| match open {
+            Some(seg) => d
+                .cursor_pointer()
+                .hover(|s| s.bg(c(ROW_HOVER)))
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(JumpTo(seg)))),
+            None => d,
+        })
         .child(body().flex_1().min_w_0().child(text.to_string()))
         .child(div().flex().gap(px(3.)).children(cites))
         .into_any_element()
@@ -124,6 +121,7 @@ impl Render for SummaryTab {
                 list_row(("action", i), i == 0)
                     .min_h(px(40.))
                     .cursor_pointer()
+                    .hover(|s| s.bg(c(ROW_HOVER)))
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle(i, cx)))
                     .child(checkbox(("check", i), checked))
                     .child(
@@ -139,10 +137,10 @@ impl Render for SummaryTab {
             })
             .collect();
         let decisions: Vec<_> = (s.decisions.iter().enumerate())
-            .map(|(i, d)| text_row("decision", i, &d.text, self.cites("decision", i, &d.citations, cx)))
+            .map(|(i, d)| text_row("decision", i, &d.text, self.cites("decision", i, &d.citations, cx), self.first(&d.citations), cx))
             .collect();
         let points: Vec<_> = (s.key_points.iter().enumerate())
-            .map(|(i, k)| text_row("point", i, &k.text, self.cites("point", i, &k.citations, cx)))
+            .map(|(i, k)| text_row("point", i, &k.text, self.cites("point", i, &k.citations, cx), self.first(&k.citations), cx))
             .collect();
         div()
             .id("summary-scroll")
@@ -154,10 +152,9 @@ impl Render for SummaryTab {
                     .flex_col()
                     .gap(px(20.))
                     .pb(px(72.))
-                    .child(field("Título", Input::new(&self.title)))
                     .child(body().line_height(px(20.)).child(s.summary))
                     .when(!actions.is_empty(), |d| {
-                        d.child(section("Elementos de acción", actions))
+                        d.child(section("Tareas", actions))
                     })
                     .when(!decisions.is_empty(), |d| d.child(section("Decisiones", decisions)))
                     .when(!points.is_empty(), |d| d.child(section("Puntos clave", points))),

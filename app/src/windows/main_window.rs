@@ -15,7 +15,7 @@ use gpui_component::menu::ContextMenuExt;
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_kit_assets::IconName;
 use jiff::{ToSpan, Zoned, civil::Date, tz::TimeZone};
-use lira_core::MeetingId;
+use lira_core::{MeetingId, MeetingState};
 use lira_store::{Field, MARK_END, MARK_START, Meeting, SearchHit};
 use std::time::Duration;
 
@@ -300,7 +300,7 @@ impl MainWindow {
                         recording,
                     ))
                     .child(disabled(
-                        button("new-live", "Grabar en realtime", Kind::Secondary, Some(IconName::Captions))
+                        button("new-live", "Con texto en vivo", Kind::Secondary, Some(IconName::Captions))
                             .w_full()
                             .child(div().text_size(px(11.)).text_color(c(TERTIARY)).child("⌘⇧N"))
                             .when(!recording, |b| {
@@ -328,9 +328,9 @@ impl MainWindow {
                     .gap(px(12.))
                     .when(empty, |d| {
                         d.child(caption().px(px(7.)).child(if self.filter.is_empty() {
-                            "Aún no hay reuniones. Empieza con Nueva grabación."
+                            "Aún no hay reuniones."
                         } else {
-                            "Nada coincide con la búsqueda."
+                            "Nada coincide."
                         }))
                     })
                     .when(searching && !empty, |d| {
@@ -448,10 +448,11 @@ fn history_row(m: &Meeting, selected: bool, cx: &mut Context<MainWindow>) -> Any
     let id = m.id;
     let (color, word) = state_label(&m.state);
     let title = meeting_title(m);
-    let sub = if m.duration_sec > 0.0 {
-        format!("{}  ·  {word}", duration_label(m.duration_sec))
-    } else {
-        word.to_string()
+    let ready = m.state == MeetingState::Ready;
+    let sub = match (m.duration_sec > 0.0, ready) {
+        (true, true) => duration_label(m.duration_sec),
+        (true, false) => format!("{}  ·  {word}", duration_label(m.duration_sec)),
+        (false, _) => word.to_string(),
     };
     nav_item(SharedString::from(id.to_string()), selected)
         .py(px(6.))
@@ -470,7 +471,7 @@ fn history_row(m: &Meeting, selected: bool, cx: &mut Context<MainWindow>) -> Any
                         .gap(px(6.))
                         .text_size(px(12.))
                         .text_color(c(if selected { ACCENT_ON_FILL_MUTED } else { SECONDARY }))
-                        .child(div().size(px(7.)).rounded_full().flex_none().bg(c(color)))
+                        .when(!ready, |d| d.child(div().size(px(7.)).rounded_full().flex_none().bg(c(color))))
                         .child(sub),
                 ),
         )
@@ -535,7 +536,7 @@ impl Render for MainWindow {
                 .child(brand_mark(32.))
                 .child(empty_state(
                     "Ninguna reunión abierta",
-                    "Elige una del historial o empieza una nueva grabación con ⌘N, o con ⌘⇧N para ver el texto en vivo.",
+                    "Elige una del historial o graba con ⌘N.",
                 ).w_full())
                 .into_any_element(),
         };

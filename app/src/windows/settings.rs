@@ -277,7 +277,7 @@ pub fn chips<T: Copy + 'static, L: Into<SharedString> + Clone>(
         }))
 }
 
-fn block(title: &'static str, help: &'static str) -> gpui::Div {
+fn block(title: &'static str) -> gpui::Div {
     div()
         .flex()
         .flex_col()
@@ -285,14 +285,7 @@ fn block(title: &'static str, help: &'static str) -> gpui::Div {
         .pt(px(20.))
         .border_t_1()
         .border_color(c(HAIRLINE))
-        .child(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(2.))
-                .child(body_strong().child(title))
-                .child(caption().child(help)),
-        )
+        .child(body_strong().child(title))
 }
 
 fn key_row(input: &Entity<InputState>, save: impl IntoElement) -> gpui::Div {
@@ -356,7 +349,7 @@ impl Render for SettingsView {
                             })),
                     )
                     .child(
-                        block("Proveedor", "Quién genera el título y el resumen.")
+                        block("Resumen")
                             .child(chips(
                                 "provider",
                                 &PROVIDERS,
@@ -397,7 +390,7 @@ impl Render for SettingsView {
                                             "Perfil de AWS",
                                             if self.profiles.is_empty() {
                                                 caption()
-                                                    .child("No hay perfiles en ~/.aws/config: se usa la cadena de credenciales por defecto.")
+                                                    .child("No hay perfiles en ~/.aws/config.")
                                                     .into_any_element()
                                             } else {
                                                 let names = self.profiles.clone();
@@ -444,7 +437,7 @@ impl Render for SettingsView {
                             }),
                     )
                     .child(
-                        block("Transcripción", "Se hace al terminar la grabación. Parakeet, TinyASR y Whisper funcionan en tu Mac; el resto recibe el audio. Grabar en realtime usa siempre TinyASR.")
+                        block("Transcripción")
                             .child(field(
                                 "Idioma de las reuniones",
                                 chips(
@@ -463,8 +456,8 @@ impl Render for SettingsView {
                             .when_some(cloud, |d, p| {
                                 d.child(caption().child(match p {
                                     Cloud::AssemblyAi => "Separa a cada participante.",
-                                    Cloud::OpenAi => "Distingue entre tú y los demás, sin separar a cada participante. Usa la misma clave que los resúmenes con OpenAI.",
-                                    Cloud::Groq => "Distingue entre tú y los demás, sin separar a cada participante. El plan gratuito admite 30 min de audio por hora y 2 h al día: una reunión más larga espera a que se libere el cupo.",
+                                    Cloud::OpenAi => "No separa a cada participante. Usa la misma clave que los resúmenes.",
+                                    Cloud::Groq => "No separa a cada participante. El plan gratuito admite 30 min de audio por hora y 2 h al día.",
                                 }))
                                 .child(field(
                                     "Clave de API para transcribir",
@@ -478,7 +471,7 @@ impl Render for SettingsView {
                             }),
                     )
                     .child(
-                        block("Privacidad", "Qué se guarda y qué se recuerda al grabar. Sin el audio original no se puede retranscribir.")
+                        block("Privacidad")
                             .child(field(
                                 "Audio original",
                                 chips(
@@ -488,6 +481,7 @@ impl Render for SettingsView {
                                     |v, _, cx| set(cx, "retention", v),
                                 ),
                             ))
+                            .child(caption().child("Sin el audio no se puede transcribir de nuevo."))
                             .child(
                                 div()
                                     .flex()
@@ -512,11 +506,11 @@ impl Render for SettingsView {
                                     ))
                                     .child(caption().child(if reclaimable > 0 {
                                         format!(
-                                            "Borra el audio de las reuniones listas de hace más de 30 días ({}).",
+                                            "Borra el audio de hace más de 30 días ({}).",
                                             bytes_label(reclaimable)
                                         )
                                     } else {
-                                        "No hay audio de reuniones listas de hace más de 30 días.".to_string()
+                                        "No hay audio de hace más de 30 días.".to_string()
                                     })),
                             )
                             .child(
@@ -531,7 +525,7 @@ impl Render for SettingsView {
                                     })
                                     .child(checkbox("consent-box", consent))
                                     .child(body().child(
-                                        "Recordarme que avise a los participantes al empezar a grabar",
+                                        "Recordarme avisar a los participantes al grabar",
                                     )),
                             ),
                     ),

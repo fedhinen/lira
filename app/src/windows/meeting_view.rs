@@ -9,10 +9,11 @@ use crate::components::*;
 use crate::orchestrator::Orchestrator;
 use crate::theme::*;
 use gpui::{
-    AnyElement, Anchor, Context, Entity, IntoElement, ParentElement, Render, Styled, Subscription,
+    AnyElement, Anchor, Context, Entity, Focusable, FontWeight, IntoElement, ParentElement, Render, Styled, Subscription,
     Window, div, prelude::*, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
+use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::menu::DropdownMenu;
 use gpui_kit_assets::IconName;
 use lira_core::{MeetingId, MeetingState, Source, Stage};
@@ -30,7 +31,11 @@ pub struct MeetingView {
     notes: Entity<NotesTab>,
     summary: Option<Entity<SummaryTab>>,
     transcript: Entity<TranscriptTab>,
+    title: Entity<InputState>,
+    /// Título que se puso en el campo: si no se edita, no se guarda.
+    loaded_title: String,
     _sub: Subscription,
+    _title_sub: Subscription,
     _summary_sub: Option<Subscription>,
 }
 
@@ -50,6 +55,24 @@ impl MeetingView {
             }
             cx.notify();
         });
+        let title = cx.new(|cx| InputState::new(window, cx).placeholder("Reunión sin título"));
+        // Se guarda al salir del campo o con Enter, no en cada tecla.
+        let title_sub = cx.subscribe_in(&title, window, |this: &mut Self, input, e: &InputEvent, window, cx| {
+            if matches!(e, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                let t = input.read(cx).value().trim().to_string();
+                if !t.is_empty() && t != this.loaded_title {
+                    let id = this.id;
+                    this.loaded_title = t.clone();
+                    Orchestrator::global(cx).update(cx, |o, cx| {
+                        let _ = o.core.store.set_title(id, &t);
+                        cx.notify();
+                    });
+                } else {
+                    // Sin cambios: se muestra el guardado, que un resumen pudo cambiar entretanto.
+                    this.show_title(window, cx);
+                }
+            }
+        });
         let mut this = Self {
             id,
             tab,
@@ -57,7 +80,10 @@ impl MeetingView {
             summary: None,
             transcript: cx.new(|_| TranscriptTab::new(vec![], vec![])),
             meeting,
+            title,
+            loaded_title: String::new(),
             _sub: sub,
+            _title_sub: title_sub,
             _summary_sub: None,
         };
         this.reload(window, cx);
@@ -75,21 +101,28 @@ impl MeetingView {
         if let Ok(m) = store.meeting(self.id) {
             self.meeting = m;
         }
-        let (id, title, done) = (
-            self.id,
-            self.meeting.title.clone().unwrap_or_default(),
-            self.meeting.action_items_done.clone(),
-        );
+        let (id, done) = (self.id, self.meeting.action_items_done.clone());
         let text = |c: u32| segments.iter().find(|s| s.id == c).map(|s| s.text.clone());
         self.summary =
-            summary.map(|s| cx.new(|cx| SummaryTab::new(id, s, title, done, text, window, cx)));
+            summary.map(|s| cx.new(|_| SummaryTab::new(id, s, done, text)));
         self._summary_sub = self.summary.as_ref().map(|s| {
             cx.subscribe_in(s, window, |this: &mut Self, _, e: &JumpTo, window, cx| {
                 this.jump(e.0, window, cx)
             })
         });
         self.transcript = cx.new(|_| TranscriptTab::new(segments, speakers));
+        // No pisa lo que se está escribiendo.
+        if !self.title.focus_handle(cx).is_focused(window) {
+            self.show_title(window, cx);
+        }
         cx.notify();
+    }
+
+    fn show_title(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let store = &Orchestrator::global(cx).read(cx).core.store;
+        let saved = store.meeting(self.id).ok().and_then(|m| m.title).unwrap_or_default();
+        self.loaded_title = saved.clone();
+        self.title.update(cx, |s, cx| s.set_value(saved, window, cx));
     }
 
     /// Cita o resultado de búsqueda: Transcripción con el segmento a la vista y resaltado.
@@ -128,15 +161,15 @@ impl MeetingView {
         let (title, body_text) = match &self.meeting.state {
             MeetingState::Error { .. } => (
                 "Sin datos".to_string(),
-                format!("{what} aparecerá al reintentar la etapa que falló."),
+                "Pulsa Reintentar.".to_string(),
             ),
             MeetingState::Ready => (
-                format!("{what}: vacío"),
-                "La reunión terminó sin contenido para esta pestaña.".to_string(),
+                format!("Sin {what}"),
+                "No se detectó voz en la grabación.".to_string(),
             ),
             _ => (
                 self.progress_text(cx),
-                format!("{what} aparecerá cuando termine el procesamiento."),
+                "Puedes seguir usando la app.".to_string(),
             ),
         };
         empty_state(title, body_text).into_any_element()
@@ -187,7 +220,6 @@ impl Render for MeetingView {
             MeetingState::Retranscribing => self.progress_text(cx),
             _ => word.to_string(),
         };
-        let title = m.title.clone().unwrap_or_else(|| "Reunión sin título".into());
         let id = self.id;
         let has_audio = Orchestrator::global(cx).read(cx).core.has_audio(id);
         let error = match &m.state {
@@ -198,12 +230,12 @@ impl Render for MeetingView {
             SUMMARY => match &self.summary {
                 Some(s) => s.clone().into_any_element(),
                 None if m.state == MeetingState::Ready && !self.transcript.read(cx).is_empty() => {
-                    empty_state("Sin resumen", "Usa Re-resumir… (⌘R) para generarlo.").into_any_element()
+                    empty_state("Sin resumen", "Pulsa ⌘R para generarlo.").into_any_element()
                 }
-                None => self.waiting("El resumen", cx),
+                None => self.waiting("resumen", cx),
             },
             NOTES => self.notes.clone().into_any_element(),
-            _ if self.transcript.read(cx).is_empty() => self.waiting("La transcripción", cx),
+            _ if self.transcript.read(cx).is_empty() => self.waiting("transcripción", cx),
             _ => self.transcript.clone().into_any_element(),
         };
         div()
@@ -223,14 +255,23 @@ impl Render for MeetingView {
                             .flex()
                             .flex_col()
                             .gap(px(4.))
-                            .child(headline().truncate().child(title))
+                            .child(
+                                // Título editable con el aspecto de un Headline.
+                                Input::new(&self.title)
+                                    .appearance(false)
+                                    .px(px(0.))
+                                    .h(px(26.))
+                                    .text_size(px(20.))
+                                    .line_height(px(26.))
+                                    .font_weight(FontWeight::SEMIBOLD),
+                            )
                             .child(
                                 div()
                                     .flex()
                                     .items_center()
                                     .gap(px(12.))
                                     .child(caption().child(meeting_subtitle(m)))
-                                    .child(status_dot(color, word)),
+                                    .when(m.state != MeetingState::Ready, |d| d.child(status_dot(color, word))),
                             ),
                     )
                     .child(div().w(px(320.)).child(segmented(

@@ -178,9 +178,9 @@ impl Render for Gallery {
                                     div()
                                         .flex_1()
                                         .child(body_strong().child("Revisión semanal"))
-                                        .child(caption().child("32 min  ·  Lista")),
+                                        .child(caption().child("32 min")),
                                 )
-                                .child(div().w(px(150.)).child(status_dot(SUCCESS, "Lista")))
+                                .child(div().w(px(150.)).child(status_dot(TERTIARY, "Resumiendo…")))
                                 .child(button(("open", i), "Abrir", Kind::Secondary, None))
                                 .into_any_element()
                         }),

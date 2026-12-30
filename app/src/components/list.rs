@@ -39,7 +39,8 @@ pub fn group(title: Option<SharedString>, rows: impl IntoIterator<Item = gpui::A
         )
 }
 
-/// Fila de 54 px, padding 8 × 12, línea superior salvo la primera y hover #FAFAFB.
+/// Fila de 54 px, padding 8 × 12, línea superior salvo la primera. El hover (`ROW_HOVER`) lo pone
+/// quien la hace pulsable.
 pub fn list_row(id: impl Into<ElementId>, first: bool) -> Stateful<gpui::Div> {
     div()
         .id(id)
@@ -50,5 +51,4 @@ pub fn list_row(id: impl Into<ElementId>, first: bool) -> Stateful<gpui::Div> {
         .px(px(12.))
         .py(px(8.))
         .when(!first, |d| d.border_t_1().border_color(c(HAIRLINE)))
-        .hover(|s| s.bg(c(ROW_HOVER)))
 }
