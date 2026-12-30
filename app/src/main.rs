@@ -155,13 +155,13 @@ fn bind_actions(cx: &mut App) {
         ]),
         Menu::new("Grabación").items([
             MenuItem::action("Nueva grabación", NewRecording),
-            MenuItem::action("Grabar en realtime", NewRealtimeRecording),
+            MenuItem::action("Grabar con texto en vivo", NewRealtimeRecording),
             MenuItem::action("Pausar o reanudar", TogglePause),
         ]),
         Menu::new("Reunión").items([
             MenuItem::action("Exportar…", ExportMeeting),
-            MenuItem::action("Retranscribir…", Retranscribe),
-            MenuItem::action("Re-resumir…", RegenerateSummary),
+            MenuItem::action("Transcribir de nuevo…", Retranscribe),
+            MenuItem::action("Resumir de nuevo…", RegenerateSummary),
             MenuItem::separator(),
             MenuItem::action("Eliminar…", DeleteMeeting),
         ]),

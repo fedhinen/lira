@@ -59,7 +59,7 @@ impl Store {
             }
             let actions = list(s, "action_items");
             if !actions.is_empty() {
-                md += "\n## Elementos de acción\n\n";
+                md += "\n## Tareas\n\n";
             }
             for (i, a) in actions.iter().enumerate() {
                 let mark = if m.action_items_done.contains(&i) { 'x' } else { ' ' };
@@ -158,7 +158,7 @@ Se fija la fecha.
 
 - Fecha: lunes [^S1]
 
-## Elementos de acción
+## Tareas
 
 - [ ] Preparar demo — Persona 2 [^S2]
 - [x] Avisar

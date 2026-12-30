@@ -262,7 +262,7 @@ fn to_markdown(s: &MeetingSummary) -> String {
         }
     }
     if !s.action_items.is_empty() {
-        out.push_str("\n## Elementos de acción\n\n");
+        out.push_str("\n## Tareas\n\n");
         for a in &s.action_items {
             let owner = a
                 .owner

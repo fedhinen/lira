@@ -9,7 +9,7 @@
 
 ---
 
-Lira graba el audio del sistema y tu micrófono durante una videollamada, sin unirse a la reunión. Al detener la grabación transcribe en tu Mac (o con una API, si lo prefieres), separa quién habla y genera un título, un resumen, decisiones y elementos de acción. Cada punto del resumen cita el fragmento de la transcripción que lo respalda.
+Lira graba el audio del sistema y tu micrófono durante una videollamada, sin unirse a la reunión. Al detener la grabación transcribe en tu Mac (o con una API, si lo prefieres), separa quién habla y genera un título, un resumen, decisiones y tareas. Cada punto del resumen cita el fragmento de la transcripción que lo respalda.
 
 ## Qué hace
 
@@ -18,8 +18,8 @@ Lira graba el audio del sistema y tu micrófono durante una videollamada, sin un
 - **Transcripción local**: VAD, diarización y ASR con Whisper, Parakeet TDT v3 o [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) de Telegram (32 MB, el más rápido). Español e inglés.
 - **Realtime** (⌘⇧N): muestra el texto en el panel flotante mientras grabas, con TinyASR en tu Mac. Resta del micrófono el eco del altavoz, así que no hacen falta audífonos. Es una vista previa: al detener se repasa el audio completo y se separan los hablantes.
 - **Transcripción por API** (opcional): OpenAI, Groq o AssemblyAI. Se envía un solo audio mono comprimido con las dos pistas. Solo AssemblyAI separa a cada participante; las otras distinguen entre tú y los demás. Si se corta por la red o la cuota, continúa donde se quedó.
-- **Resumen con citas**: título, resumen, decisiones y elementos de acción; las notas que escribiste pesan más. **Re-resumir** lo rehace con otro proveedor sin volver a transcribir.
-- **Retranscribir**: rehace solo la transcripción con el motor que elijas, sin tocar el resumen. Necesita el audio original.
+- **Resumen con citas**: título, resumen, decisiones y tareas; las notas que escribiste pesan más. **Resumir de nuevo** lo rehace con otro proveedor sin volver a transcribir.
+- **Transcribir de nuevo**: rehace solo la transcripción con el motor que elijas, sin tocar el resumen. Necesita el audio original.
 - **Historial**: búsqueda de texto completo (sin importar tildes), renombrar hablantes, exportar a Markdown.
 
 ## Privacidad

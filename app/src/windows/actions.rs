@@ -55,7 +55,7 @@ pub fn retry(id: MeetingId, stage: Stage, cx: &mut App) {
     Orchestrator::global(cx).update(cx, |o, cx| o.retry(id, stage, cx));
 }
 
-/// Re-resumir solo tiene sentido con transcripción y sin otro trabajo en curso.
+/// Resumir de nuevo solo tiene sentido con transcripción y sin otro trabajo en curso.
 pub fn can_regenerate(id: MeetingId, cx: &App) -> bool {
     let store = &Orchestrator::global(cx).read(cx).core.store;
     let state_ok = store.meeting(id).is_ok_and(|m| {
@@ -81,7 +81,7 @@ pub fn open_regenerate(id: MeetingId, cx: &mut App) {
     });
 }
 
-/// Retranscribir necesita el audio y que no haya otro trabajo en curso.
+/// Transcribir de nuevo necesita el audio y que no haya otro trabajo en curso.
 pub fn can_retranscribe(id: MeetingId, cx: &App) -> bool {
     let core = &Orchestrator::global(cx).read(cx).core;
     core.has_audio(id)
@@ -152,9 +152,9 @@ pub fn meeting_menu(
         PopupMenuItem::new(label).on_click(move |_, _, cx| f(id, cx))
     };
     let label = if has_audio || busy {
-        "Retranscribir…"
+        "Transcribir de nuevo…"
     } else {
-        "Retranscribir… (el audio ya se borró)"
+        "Transcribir de nuevo… (el audio ya se borró)"
     };
     let mut menu = menu
         .item(
@@ -163,7 +163,7 @@ pub fn meeting_menu(
                 .disabled(!retranscribe),
         )
         .item(
-            item("Re-resumir…", open_regenerate)
+            item("Resumir de nuevo…", open_regenerate)
                 .action(Box::new(RegenerateSummary))
                 .disabled(!regen),
         );

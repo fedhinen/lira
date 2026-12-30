@@ -244,7 +244,7 @@ impl Shared {
             Ok(()) => core.apply(id, Event::Transcribed)?,
             Err(e) if retranscribing => {
                 self.listener
-                    .error(format!("No se pudo retranscribir: {e}"));
+                    .error(format!("No se pudo transcribir de nuevo: {e}"));
                 core.retranscribe_failed(id, e)?
             }
             Err(e) => core.apply(id, Event::Fail(e))?,

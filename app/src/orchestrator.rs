@@ -299,7 +299,7 @@ impl Orchestrator {
         let retranscribing = (self.core.store.meeting(id))
             .is_ok_and(|m| m.state == MeetingState::Retranscribing);
         let r = if retranscribing {
-            self.last_error = Some(format!("No se pudo retranscribir: {msg}"));
+            self.last_error = Some(format!("No se pudo transcribir de nuevo: {msg}"));
             self.core.retranscribe_failed(id, msg)
         } else {
             self.core.apply(id, Event::Fail(msg))
